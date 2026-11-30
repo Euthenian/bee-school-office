@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
-  buildCommunicationDraft,
-  communicationMessageTypes,
+  buildTrialLessonTemplateDraft,
+  buildTrialLessonCommunicationContext,
   renderTemplate
 } from "../lib/communication-templates.js";
 import {
@@ -13,6 +13,7 @@ import {
 } from "../lib/communications-worker.js";
 import { communicationSelect, trialLessonSelect } from "../lib/data.js";
 import { canManageCommunications } from "../lib/roles.js";
+import { OFFICIAL_EMAIL_SIGNATURE, withOfficialEmailSignature } from "../lib/email-signature.js";
 
 const communicationsMigrationSql = readFileSync(
   new URL("../supabase/migrations/20260827001000_communications_followup_foundation.sql", import.meta.url),
@@ -24,6 +25,10 @@ const communicationDeliveryStatusEnumFixSql = readFileSync(
 );
 const communicationsUseResendOutboundSql = readFileSync(
   new URL("../supabase/migrations/20260909005000_communications_use_resend_outbound.sql", import.meta.url),
+  "utf8"
+);
+const japaneseTrialConfirmationSql = readFileSync(
+  new URL("../supabase/migrations/20261113001000_trial_lesson_confirmation_japanese.sql", import.meta.url),
   "utf8"
 );
 const communicationsWorkerSource = readFileSync(new URL("../lib/communications-worker.js", import.meta.url), "utf8");
@@ -39,35 +44,36 @@ const gmailTrialBookingWorkerSource = readFileSync(
   "utf8"
 );
 
-test("communication template registry renders trial confirmation variables", () => {
-  const draft = buildCommunicationDraft("trial_lesson_confirmation", {
-    confirmed_date: "27 Aug 2026",
-    confirmed_time: "16:30",
-    lesson_type: "Group",
-    recipient_name: "Parent Example",
-    school_name: "Ohashi",
-    student_name: "Student Example",
-    teacher: "Teacher Example"
-  });
-
-  assert.deepEqual(
-    communicationMessageTypes.map((type) => type.value),
-    [
-      "trial_lesson_confirmation",
-      "trial_reminder",
-      "no_show_follow_up",
-      "schedule_change",
-      "welcome_enrollment",
-      "payment_information",
-      "general_message",
-      "custom"
-    ]
-  );
-  assert.equal(draft.templateKey, "trial_lesson_confirmation");
-  assert.match(draft.subject, /27 Aug 2026 16:30/);
-  assert.match(draft.body, /Student Example/);
-  assert.match(draft.body, /Teacher Example/);
+test("database trial confirmation template renders booking details for an unregistered participant", () => {
+  const subject = japaneseTrialConfirmationSql.match(/set subject_template = '([^']+)'/)?.[1];
+  const body = japaneseTrialConfirmationSql.match(/body_template = '([^']+)'/)?.[1];
+  assert.ok(subject && body);
+  const trialLesson = {
+    trial_date: "2026-11-14", trial_time: "14:00:00",
+    prospects: { japanese_name: "Iwao Parent", alphabet_name: "Iwao Parent" },
+    trial_lesson_participants: [{ japanese_name: "Hinako Iwao", converted_student_id: null }],
+    booking_import: [{ course: "Adult English" }]
+  };
+  const template = {
+    template_key: "trial_lesson_confirmation", communication_type: "trial_lesson_confirmation",
+    subject_template: subject, body_template: withOfficialEmailSignature(body)
+  };
+  const draft = buildTrialLessonTemplateDraft(template, trialLesson);
+  assert.equal(draft.error, "");
+  assert.equal(draft.subject, subject);
+  assert.match(draft.body, /^Hinako Iwao様/);
+  assert.match(draft.body, /11月14日/);
+  assert.match(draft.body, /14:00/);
+  assert.match(draft.body, /Adult English/);
+  assert.ok(draft.body.endsWith(OFFICIAL_EMAIL_SIGNATURE));
+  assert.doesNotMatch(draft.body, /\{\{|\}\}/);
   assert.equal(renderTemplate("Hello {{ name }}", { name: "Bee" }), "Hello Bee");
+  assert.equal(buildTrialLessonCommunicationContext(trialLesson).student_japanese_name, "Hinako Iwao");
+  assert.match(japaneseTrialConfirmationSql, /where template_key = 'trial_lesson_confirmation'/);
+  assert.match(japaneseTrialConfirmationSql, /public\.pending_trial_booking_imports pbi/);
+  assert.match(japaneseTrialConfirmationSql, /public\.class_levels cl/);
+  assert.match(japaneseTrialConfirmationSql, /extract\(isodow from v_trial\.trial_date\)/);
+  assert.match(japaneseTrialConfirmationSql, /'confirmed_time', to_char\(v_trial\.trial_time, 'HH24:MI'\)/);
 });
 
 test("communications migration creates tenant-safe logs, idempotent actions, RLS, and follow-up state", () => {
@@ -160,7 +166,7 @@ test("communications stay administrative in UI and data helpers expose follow-up
   }
 
   assert.match(communicationSelect, /\bdelivery_status\b/);
-  assert.match(studentProfilePage, /CommunicationComposer/);
+  assert.match(studentProfilePage, /StudentProfileEmailComposer/);
   assert.match(studentProfilePage, /CommunicationHistory/);
   assert.match(studentProfilePage, />\s*Send email\s*</);
   assert.match(studentProfilePage, /\/communications\/\?studentId=/);
@@ -252,6 +258,23 @@ test("Resend sender posts server-side email payloads and records the provider me
   });
   const alertRequestBody = JSON.parse(requests[1].options.body);
   assert.deepEqual(alertRequestBody.to, ["ops@example.com", "owner@example.jp"]);
+
+  await client.sendEmail({ recipient: "preview@example.com", subject: "Preview", body: `Message\n\n${OFFICIAL_EMAIL_SIGNATURE}` });
+  const signatureRequestBody = JSON.parse(requests[2].options.body);
+  assert.equal(signatureRequestBody.text, `Message\n\n${OFFICIAL_EMAIL_SIGNATURE}`);
+  assert.match(signatureRequestBody.html, /href="https:\/\/beeschool\.jp"/);
+  assert.match(signatureRequestBody.html, /href="https:\/\/ai-eigo\.com"/);
+  assert.equal(signatureRequestBody.html.match(/href="https:\/\/beeschool\.jp"/g)?.length, 1);
+});
+
+test("repeated signature normalization keeps one official footer", () => {
+  for (const oldFooter of ["Bee School", "BEE SCHOOL", "{{school_name}}", ""]) {
+    const original = `本文\n\n${oldFooter}`;
+    const once = withOfficialEmailSignature(original);
+    assert.equal(withOfficialEmailSignature(once), once);
+    assert.equal(once, `本文\n\n${OFFICIAL_EMAIL_SIGNATURE}`);
+  }
+  assert.equal(withOfficialEmailSignature(`本文\n\nBee School\n\n${OFFICIAL_EMAIL_SIGNATURE}\n\nBEE SCHOOL`), `本文\n\n${OFFICIAL_EMAIL_SIGNATURE}`);
 });
 
 test("Resend sender failures do not report success", async () => {

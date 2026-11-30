@@ -12,6 +12,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { StatusBadge } from "@/components/StatusBadge";
 import { DataSurface, ResponsiveTable, SurfaceHeader } from "@/components/Surface";
 import { useAuth } from "@/components/AuthProvider";
+import { EmailTemplateSelector } from "@/components/EmailTemplateSelector";
 import { formatLessonDay, formatLessonTime, formatTeacherName, getEnrollmentTeacher } from "@/lib/class-details";
 import { selectClassEmailTemplates, summarizeClassEmailRecipients } from "@/lib/class-mail";
 import { formatClassName, formatClassTeacher } from "@/lib/classes";
@@ -587,17 +588,11 @@ function ClassBulkMailDialog({
               {duplicateEmailCount ? ` / ${duplicateEmailCount} duplicate addresses` : ""}
             </p>
             {error ? <p className="inline-alert" role="alert">{error}</p> : null}
-            <label className="form-field"><span>Template</span>
-              <select disabled={loading || submitting} onChange={(event) => {
-                setTemplateKey(event.target.value);
+            <EmailTemplateSelector disabled={loading || submitting}
+              freeWriteLabel="General message (write your own)" onChange={(value) => {
+                setTemplateKey(value);
                 setPreview(null);
-              }} value={templateKey}>
-                <option value="">General message (write your own)</option>
-                {templates.map((template) => <option key={template.id} value={template.template_key}>
-                  {template.name}{template.template_key === "general_message" ? " (template)" : ""}
-                </option>)}
-              </select>
-            </label>
+              }} templates={templates} value={templateKey} />
             <label className="form-field">
               <span>Subject</span>
               <input

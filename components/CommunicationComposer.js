@@ -1,9 +1,13 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
-import { communicationMessageTypes, buildCommunicationDraft } from "@/lib/communication-templates";
-import { queueCommunication } from "@/lib/data";
+import { EmailTemplateSelector } from "@/components/EmailTemplateSelector";
+import {
+  buildTrialLessonTemplateDraft,
+  selectTrialLessonEmailTemplates
+} from "@/lib/communication-templates";
+import { fetchCommunicationTemplates, queueCommunication } from "@/lib/data";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
 import { StudentTemplateComposer } from "@/components/StudentTemplateComposer";
 
@@ -16,37 +20,69 @@ export function CommunicationComposer({ context, onCancel, onSent }) {
 
 function LegacyCommunicationComposer({ context, onCancel, onSent }) {
   const { session } = useAuth();
-  const templateContext = useMemo(() => context?.templateContext || {}, [context]);
-  const initialDraft = useMemo(
-    () => buildCommunicationDraft(context?.defaultMessageType || "general_message", templateContext),
-    [context?.defaultMessageType, templateContext]
-  );
+  const [templates, setTemplates] = useState([]);
+  const [templateLoadError, setTemplateLoadError] = useState("");
   const [form, setForm] = useState(() => ({
-    body: initialDraft.body,
-    messageType: initialDraft.communicationType,
+    body: "",
+    messageType: "",
     recipient: context?.defaultRecipient || "",
-    subject: initialDraft.subject,
-    templateKey: initialDraft.templateKey
+    subject: ""
   }));
   const [state, setState] = useState({ error: "", sending: false });
+  const trialTemplates = selectTrialLessonEmailTemplates(templates);
+  const selectedTemplate = trialTemplates.find((template) => template.template_key === form.messageType);
+  const preview = selectedTemplate
+    ? buildTrialLessonTemplateDraft(selectedTemplate, context.trialLesson, form)
+    : { subject: form.subject, body: form.body, error: /\{\{|\}\}/.test(`${form.subject}\n${form.body}`) ? "Unresolved template variable in email." : "" };
+
+  useEffect(() => {
+    if (!context?.trialLesson || !session) return;
+    let active = true;
+    fetchCommunicationTemplates(getSupabaseBrowserClient()).then(({ data, error }) => {
+      if (!active) return;
+      setTemplates(data || []);
+      setTemplateLoadError(error?.message || "");
+      const available = selectTrialLessonEmailTemplates(data || []);
+      const initial = available.find((item) => item.template_key === context.defaultMessageType)
+        || available.find((item) => item.template_key === "general_message") || available[0];
+      if (initial) setForm((current) => ({ ...current,
+        messageType: initial.template_key,
+        subject: initial.subject_template,
+        body: initial.body_template
+      }));
+    });
+    return () => { active = false; };
+  }, [context?.defaultMessageType, context?.trialLesson, session]);
 
   function updateField(field, value) {
     setForm((current) => ({ ...current, [field]: value }));
   }
 
   function updateMessageType(value) {
-    const draft = buildCommunicationDraft(value, templateContext);
+    const template = trialTemplates.find((item) => item.template_key === value);
+    if (template) {
+      setForm((current) => ({
+        ...current,
+        body: template.body_template,
+        messageType: template.template_key,
+        subject: template.subject_template
+      }));
+      return;
+    }
     setForm((current) => ({
       ...current,
-      body: draft.body,
-      messageType: draft.communicationType,
-      subject: draft.subject,
-      templateKey: draft.templateKey
+      body: "",
+      messageType: "",
+      subject: ""
     }));
   }
 
   async function handleSubmit(event) {
     event.preventDefault();
+    if (preview.error) {
+      setState({ error: preview.error, sending: false });
+      return;
+    }
     setState({ error: "", sending: true });
 
     const supabase = getSupabaseBrowserClient();
@@ -54,18 +90,28 @@ function LegacyCommunicationComposer({ context, onCancel, onSent }) {
       setState({ error: "You must be signed in before sending email.", sending: false });
       return;
     }
+    if (selectedTemplate) {
+      const { data: current, error: loadError } = await fetchCommunicationTemplates(supabase);
+      const fresh = selectTrialLessonEmailTemplates(current || [])
+        .find((item) => item.template_key === selectedTemplate.template_key);
+      if (loadError || !fresh || fresh.subject_template !== selectedTemplate.subject_template
+        || fresh.body_template !== selectedTemplate.body_template) {
+        setState({ error: loadError?.message || "Template changed or was deactivated. Reopen the composer.", sending: false });
+        return;
+      }
+    }
 
     const { data, error } = await queueCommunication(supabase, {
       channel: "email",
-      communicationType: form.messageType,
+      communicationType: selectedTemplate?.communication_type || "custom",
       organizationId: context.organizationId,
       prospectId: context.prospectId,
       recipient: form.recipient,
       schoolId: context.schoolId,
       studentId: context.studentId,
-      subject: form.subject,
-      body: form.body,
-      templateKey: form.templateKey,
+      subject: preview.subject,
+      body: preview.body,
+      templateKey: selectedTemplate?.template_key || null,
       trialLessonId: context.trialLessonId
     });
 
@@ -92,6 +138,7 @@ function LegacyCommunicationComposer({ context, onCancel, onSent }) {
 
         <form className="student-form" onSubmit={handleSubmit}>
           {state.error ? <p className="inline-alert">{state.error}</p> : null}
+          {templateLoadError ? <p className="inline-alert">{templateLoadError}</p> : null}
 
           <div className="form-grid single-column communication-form-grid">
             <label>
@@ -104,16 +151,8 @@ function LegacyCommunicationComposer({ context, onCancel, onSent }) {
               />
             </label>
 
-            <label>
-              <span>Message type</span>
-              <select onChange={(event) => updateMessageType(event.target.value)} value={form.messageType}>
-                {communicationMessageTypes.map((type) => (
-                  <option key={type.value} value={type.value}>
-                    {type.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <EmailTemplateSelector freeWriteLabel="Custom (write your own)" label="Message type"
+              onChange={updateMessageType} templates={trialTemplates} value={form.messageType} />
 
             <label>
               <span>Subject</span>
@@ -124,13 +163,21 @@ function LegacyCommunicationComposer({ context, onCancel, onSent }) {
               <span>Message body</span>
               <textarea onChange={(event) => updateField("body", event.target.value)} required value={form.body} />
             </label>
+            {selectedTemplate ? (
+              <div className="communication-preview" aria-label="Email preview">
+                <p><strong>To:</strong> {form.recipient}</p>
+                <p><strong>Subject:</strong> {preview.subject}</p>
+                <pre className="communication-preview-body">{preview.body}</pre>
+                {preview.error ? <p className="inline-alert">{preview.error}</p> : null}
+              </div>
+            ) : null}
           </div>
 
           <div className="form-actions communication-form-actions">
             <button className="secondary-button" onClick={onCancel} type="button">
               Cancel
             </button>
-            <button className="primary-button" disabled={state.sending} type="submit">
+            <button className="primary-button" disabled={state.sending || Boolean(preview.error)} type="submit">
               {state.sending ? "Sending..." : "Send"}
             </button>
           </div>

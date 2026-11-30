@@ -101,7 +101,7 @@ export function AutomatedCommunications({ profile, session }) {
   return (
     <section aria-label="Automated Communications" className="data-surface communication-center-section">
       <div className="communication-center-heading">
-        <div><p className="eyebrow">Communication Center</p><h2>Automated Communications</h2></div>
+        <div><h2>Automated Communications</h2></div>
       </div>
       <h3>Monthly Calendar Reminder</h3>
       {!organizations.length ? <p>Automation settings are available to organization administrators.</p> : null}

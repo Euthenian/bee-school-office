@@ -4,6 +4,7 @@ const paths = {
   calendar: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M7 3v4m10-4v4M3 10h18" /></>,
   "calendar-clock": <><path d="M3 10h18M7 3v4m10-4v4M3 18V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6" /><circle cx="18" cy="18" r="4" /><path d="M18 16v2l1.5 1" /></>,
   check: <path d="m5 12.5 4.1 4L19 6.5" />,
+  copy: <><rect x="8" y="8" width="13" height="13" rx="2" /><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3" /></>,
   "check-list": <><path d="m4 7 2 2 3-4m3 2h8M4 17l2 2 3-4m3 2h8" /></>,
   document: <><path d="M6 2h8l4 4v16H6zM14 2v5h4M9 12h6m-6 4h6" /></>,
   grid: <><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></>,

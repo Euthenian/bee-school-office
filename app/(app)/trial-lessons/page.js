@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { CommunicationComposer } from "@/components/CommunicationComposer";
+import { EmailTemplateSelector } from "@/components/EmailTemplateSelector";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
 import { ActionIcon } from "@/components/ActionIcon";
@@ -12,11 +13,11 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { DataSurface, ResponsiveTable } from "@/components/Surface";
 import { useAuth } from "@/components/AuthProvider";
 import {
-  buildCommunicationDraft,
-  communicationMessageTypes,
+  buildTrialLessonTemplateDraft,
   buildTrialLessonCommunicationContext,
   getDefaultTrialLessonEmail,
-  getDefaultTrialLessonPhone
+  getDefaultTrialLessonPhone,
+  selectTrialLessonEmailTemplates
 } from "@/lib/communication-templates";
 import { formatLessonTime, formatLessonType, formatTeacherName, lessonTypes } from "@/lib/class-details";
 import {
@@ -29,6 +30,7 @@ import {
   deleteTrialLessons,
   deleteTrialLesson,
   fetchClassLevels,
+  fetchCommunicationTemplates,
   fetchPendingTrialBookingImportCount,
   fetchSchoolTeachers,
   fetchSchools,
@@ -1049,6 +1051,7 @@ export default function TrialLessonsPage() {
             prospectId: communicatingTrialLesson.prospects?.id,
             schoolId: communicatingTrialLesson.school_id,
             templateContext: buildTrialLessonCommunicationContext(communicatingTrialLesson),
+            trialLesson: communicatingTrialLesson,
             trialLessonId: communicatingTrialLesson.id
           }}
           onCancel={() => setCommunicatingTrialLesson(null)}
@@ -1659,18 +1662,31 @@ function isValidTrialLessonEmail(value) {
 
 function BulkCommunicationComposer({ defaultMessageType, isSignedIn, onCancel, onSent, trialLessons }) {
   const [state, setState] = useState({ error: "", sending: false });
-  const [form, setForm] = useState(() => {
-    const context = buildTrialLessonCommunicationContext(trialLessons[0]);
-    const draft = buildCommunicationDraft(defaultMessageType || "trial_lesson_confirmation", context);
-
-    return {
-      body: draft.body,
-      messageType: defaultMessageType || "trial_lesson_confirmation",
-      subject: draft.subject,
-      subjectTouched: false,
-      bodyTouched: false
-    };
+  const [templates, setTemplates] = useState([]);
+  const [templateLoadError, setTemplateLoadError] = useState("");
+  const [form, setForm] = useState({
+    body: "", messageType: "", subject: "", subjectTouched: false, bodyTouched: false
   });
+  const trialTemplates = selectTrialLessonEmailTemplates(templates);
+  const selectedTemplate = trialTemplates.find((template) => template.template_key === form.messageType);
+
+  useEffect(() => {
+    if (!isSignedIn) return;
+    let active = true;
+    fetchCommunicationTemplates(getSupabaseBrowserClient()).then(({ data, error }) => {
+      if (!active) return;
+      setTemplates(data || []);
+      setTemplateLoadError(error?.message || "");
+      const available = selectTrialLessonEmailTemplates(data || []);
+      const initial = available.find((item) => item.template_key === defaultMessageType)
+        || available.find((item) => item.template_key === "general_message") || available[0];
+      if (initial) setForm({
+        body: initial.body_template, messageType: initial.template_key,
+        subject: initial.subject_template, subjectTouched: false, bodyTouched: false
+      });
+    });
+    return () => { active = false; };
+  }, [defaultMessageType, isSignedIn]);
 
   const recipients = useMemo(
     () =>
@@ -1679,6 +1695,7 @@ function BulkCommunicationComposer({ defaultMessageType, isSignedIn, onCancel, o
         return {
           context: buildTrialLessonCommunicationContext(trialLesson),
           email,
+          trialLesson,
           trialLessonId: trialLesson.id,
           prospectId: trialLesson.prospects?.id || "",
           schoolId: trialLesson.school_id,
@@ -1702,29 +1719,52 @@ function BulkCommunicationComposer({ defaultMessageType, isSignedIn, onCancel, o
   }
 
   function updateMessageType(value) {
-    const context = buildTrialLessonCommunicationContext(trialLessons[0]);
-    const draft = buildCommunicationDraft(value, context);
-
+    const template = trialTemplates.find((item) => item.template_key === value);
+    if (template) {
+      setForm({
+        body: template.body_template,
+        messageType: template.template_key,
+        subject: template.subject_template,
+        subjectTouched: false,
+        bodyTouched: false
+      });
+      return;
+    }
     setForm({
-      body: draft.body,
-      messageType: value,
-      subject: draft.subject,
+      body: "",
+      messageType: "",
+      subject: "",
       subjectTouched: false,
       bodyTouched: false
     });
   }
 
   function getDraftForRecipient(recipient) {
-    const rendered = buildCommunicationDraft(form.messageType, recipient.context);
+    if (selectedTemplate) {
+      return buildTrialLessonTemplateDraft(selectedTemplate, recipient.trialLesson, form);
+    }
     return {
-      body: form.bodyTouched ? form.body : rendered.body,
-      subject: form.subjectTouched ? form.subject : rendered.subject,
-      templateKey: rendered.templateKey
+      body: form.body,
+      subject: form.subject,
+      templateKey: "",
+      communicationType: "custom",
+      error: /\{\{|\}\}/.test(`${form.subject}\n${form.body}`)
+        ? "Unresolved template variable in email." : ""
     };
   }
 
+  const firstRecipient = sendableRecipients[0];
+  const preview = firstRecipient ? getDraftForRecipient(firstRecipient) : null;
+
   async function handleSubmit(event) {
     event.preventDefault();
+
+    const drafts = sendableRecipients.map((recipient) => ({ recipient, draft: getDraftForRecipient(recipient) }));
+    const invalid = drafts.find(({ draft }) => draft.error);
+    if (invalid) {
+      setState({ error: invalid.draft.error, sending: false });
+      return;
+    }
 
     setState({ error: "", sending: true });
 
@@ -1733,12 +1773,21 @@ function BulkCommunicationComposer({ defaultMessageType, isSignedIn, onCancel, o
       setState({ error: "You must be signed in before sending email.", sending: false });
       return;
     }
+    if (selectedTemplate) {
+      const { data: current, error: loadError } = await fetchCommunicationTemplates(supabase);
+      const fresh = selectTrialLessonEmailTemplates(current || [])
+        .find((item) => item.template_key === selectedTemplate.template_key);
+      if (loadError || !fresh || fresh.subject_template !== selectedTemplate.subject_template
+        || fresh.body_template !== selectedTemplate.body_template) {
+        setState({ error: loadError?.message || "Template changed or was deactivated. Reopen the composer.", sending: false });
+        return;
+      }
+    }
 
-    for (const recipient of sendableRecipients) {
-      const draft = getDraftForRecipient(recipient);
+    for (const { recipient, draft } of drafts) {
       const { error } = await queueCommunication(supabase, {
         channel: "email",
-        communicationType: form.messageType,
+        communicationType: draft.communicationType || "custom",
         organizationId: recipient.organizationId,
         prospectId: recipient.prospectId,
         recipient: recipient.email,
@@ -1781,18 +1830,11 @@ function BulkCommunicationComposer({ defaultMessageType, isSignedIn, onCancel, o
         </div>
         <form className="student-form" onSubmit={handleSubmit}>
           {state.error ? <p className="inline-alert">{state.error}</p> : null}
+          {templateLoadError ? <p className="inline-alert">{templateLoadError}</p> : null}
 
           <div className="form-grid single-column communication-form-grid">
-            <label>
-              <span>Message type</span>
-              <select onChange={(event) => updateMessageType(event.target.value)} value={form.messageType}>
-                {communicationMessageTypes.map((type) => (
-                  <option key={type.value} value={type.value}>
-                    {type.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <EmailTemplateSelector freeWriteLabel="Custom (write your own)" label="Message type"
+              onChange={updateMessageType} templates={trialTemplates} value={form.messageType} />
 
             <label>
               <span>Subject</span>
@@ -1803,13 +1845,21 @@ function BulkCommunicationComposer({ defaultMessageType, isSignedIn, onCancel, o
               <span>Message body</span>
               <textarea onChange={(event) => updateField("body", event.target.value)} required value={form.body} />
             </label>
+            {selectedTemplate && preview ? (
+              <div className="communication-preview" aria-label="Email preview for first recipient">
+                <p><strong>To:</strong> {firstRecipient.email}</p>
+                <p><strong>Subject:</strong> {preview.subject}</p>
+                <pre className="communication-preview-body">{preview.body}</pre>
+                {preview.error ? <p className="inline-alert">{preview.error}</p> : null}
+              </div>
+            ) : null}
           </div>
 
           <div className="form-actions communication-form-actions">
             <button className="secondary-button" onClick={onCancel} type="button">
               Cancel
             </button>
-            <button className="primary-button" disabled={state.sending} type="submit">
+            <button className="primary-button" disabled={state.sending || Boolean(preview?.error)} type="submit">
               {state.sending ? "Sending..." : "Send"}
             </button>
           </div>

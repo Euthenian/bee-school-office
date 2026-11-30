@@ -92,8 +92,8 @@ test("bulk composer renders recipient counts and skip summary", () => {
 test("bulk composer sends one email per valid selected recipient and preserves per-recipient context", () => {
   assert.ok(trialLessonsPage.includes("sendableRecipients = useMemo"));
   assert.ok(trialLessonsPage.includes("function getDraftForRecipient(recipient)"));
-  assert.ok(trialLessonsPage.includes("buildCommunicationDraft(form.messageType, recipient.context)"));
-  assert.ok(trialLessonsPage.includes("for (const recipient of sendableRecipients)"));
+  assert.ok(trialLessonsPage.includes("buildTrialLessonTemplateDraft(selectedTemplate, recipient.trialLesson, form)"));
+  assert.ok(trialLessonsPage.includes("for (const { recipient, draft } of drafts)"));
   assert.ok(trialLessonsPage.includes("trialLessonId: recipient.trialLessonId"));
   assert.ok(trialLessonsPage.includes("recipient: recipient.email"));
   assert.ok(!trialLessonsPage.includes("bcc:"));

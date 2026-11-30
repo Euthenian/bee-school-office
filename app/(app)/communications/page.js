@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { ActionIcon } from "@/components/ActionIcon";
 import { CommunicationComposer } from "@/components/CommunicationComposer";
 import { CommunicationTemplateManager } from "@/components/CommunicationTemplateManager";
 import { AutomatedCommunications } from "@/components/AutomatedCommunications";
@@ -106,10 +107,19 @@ function CommunicationsContent() {
 
       {state.error ? <p className="inline-alert">{state.error}</p> : null}
 
-      <DataSurface aria-label="Send email" className="communication-center-section">
-        <div className="communication-center-heading"><div><p className="eyebrow">Communication Center</p><h2>Send</h2></div></div>
-        <p>Choose a template and student, then preview the resolved email before sending.</p>
-        <button className="primary-button" onClick={() => { setSendNotice(""); setComposerOpen(true); }} type="button">Send email</button>
+      <DataSurface aria-label="Send email" className="communication-center-section communication-send-card tone-green">
+        <div className="communication-center-heading">
+          <div className="communication-send-title">
+            <span className="metric-card-icon"><ActionIcon name="mail" /></span>
+            <div>
+              <h2>Send</h2>
+              <p>Choose a template and student, then preview the resolved email before sending.</p>
+            </div>
+          </div>
+          <button className="primary-button button-with-icon" onClick={() => { setSendNotice(""); setComposerOpen(true); }} type="button">
+            <ActionIcon name="send" /> Send email
+          </button>
+        </div>
         {sendNotice ? <p className="inline-success">{sendNotice}</p> : null}
       </DataSurface>
 
@@ -123,8 +133,8 @@ function CommunicationsContent() {
         setHistoryVersion((current) => current + 1);
       }} /> : null}
 
-      <DataSurface aria-label="Communication history" className="communication-center-section">
-        <div className="communication-center-heading"><div><p className="eyebrow">Communication Center</p><h2>Communication history</h2></div></div>
+      <DataSurface aria-label="Communication history" className="communication-center-section redesigned-list-surface">
+        <div className="communication-center-heading"><div><h2>Communication history</h2></div></div>
         {state.communications.length ? (
           <ResponsiveTable>
             <table>
@@ -152,8 +162,8 @@ function CommunicationsContent() {
                     </td>
                     <td>
                       {communication.channel === "email" ? (
-                        <button className="secondary-button" onClick={() => setViewedEmail(communication)} type="button">
-                          View email
+                        <button className="secondary-button button-with-icon" onClick={() => setViewedEmail(communication)} type="button">
+                          <ActionIcon name="eye" /> View email
                         </button>
                       ) : null}
                     </td>

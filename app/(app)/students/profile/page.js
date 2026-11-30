@@ -3,8 +3,8 @@
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { CommunicationComposer } from "@/components/CommunicationComposer";
 import { CommunicationHistory } from "@/components/CommunicationHistory";
+import { StudentProfileEmailComposer } from "@/components/StudentProfileEmailComposer";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
 import { QuestionDeleteDialog } from "@/components/QuestionDeleteDialog";
@@ -495,8 +495,8 @@ function StudentProfileContent() {
       {notice ? <p className="inline-success">{notice}</p> : null}
 
       {composerOpen ? (
-        <CommunicationComposer
-          context={{ studentId: student.id }}
+        <StudentProfileEmailComposer
+          studentId={student.id}
           onCancel={() => setComposerOpen(false)}
           onSent={handleEmailSent}
         />

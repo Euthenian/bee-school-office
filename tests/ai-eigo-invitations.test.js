@@ -366,7 +366,10 @@ test("Resend receives distinct personal HTML and text invitations while normal e
     const fallbackIndex = requests[index].html.indexOf(`>${url}</a>`);
     const expiryIndex = requests[index].html.indexOf("このリンクは送信後14日間有効です。");
     assert.ok(buttonIndex < fallbackInstructionIndex && fallbackInstructionIndex < fallbackIndex && fallbackIndex < expiryIndex);
-    assert.match(requests[index].html, /<td style="[^"]*border-top:1px solid #e5e9ef;[^"]*">Bee School<\/td>/);
+    assert.match(requests[index].html, /<td style="[^"]*border-top:1px solid #e5e9ef;[^"]*">━━━━━━━━━━━━━━━<br>Bee Language School/);
+    assert.match(requests[index].html, /href="https:\/\/beeschool\.jp"/);
+    assert.match(requests[index].html, /href="https:\/\/ai-eigo\.com"/);
+    assert.equal(requests[index].html.match(/━━━━━━━━━━━━━━━/g)?.length, 1);
     assert.doesNotMatch(requests[index].html, /white-space:pre-wrap/);
     assert.doesNotMatch(requests[index].html, /word-break:keep-all/);
   }

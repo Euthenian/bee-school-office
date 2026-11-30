@@ -5,6 +5,7 @@ import test from "node:test";
 const migration = readFileSync(new URL("../supabase/migrations/20261015001000_student_departure_confirmation_email.sql", import.meta.url), "utf8");
 const manager = readFileSync(new URL("../components/CommunicationTemplateManager.js", import.meta.url), "utf8");
 const composer = readFileSync(new URL("../components/StudentTemplateComposer.js", import.meta.url), "utf8");
+const sharedTemplates = readFileSync(new URL("../lib/communication-templates.js", import.meta.url), "utf8");
 
 test("departure template preserves the approved Japanese wording and separate month variables", () => {
   assert.match(migration, /'student_departure_confirmation', 'Student Departure Confirmation & Thank You'/);
@@ -42,7 +43,10 @@ test("correction skips an unclaimed email and requires review of sent mail", () 
 });
 
 test("template stays editable but is excluded from manual Send", () => {
-  assert.match(manager, /const departureVariables = \["student_greeting_name", "departure_month", "last_billing_month"\]/);
-  assert.match(composer, /template\.template_key !== "student_departure_confirmation"/);
+  // The manager edits it with its automation's variables; the shared picker rule excludes it.
+  assert.match(manager, /getTemplateVariableRules\(ruleSource\)/);
+  assert.match(sharedTemplates, /student_departure_confirmation: \{\s+allowed: \[\s+"student_greeting_name", "departure_month", "last_billing_month",/);
+  assert.match(sharedTemplates, /template\.template_key === "student_departure_confirmation"/);
+  assert.match(composer, /selectStudentEmailTemplates\(data \|\| \[\]\)/);
   assert.match(migration, /if p_template_key = 'student_departure_confirmation' then\s+raise exception 'Departure confirmation email is sent only by Confirm Departure\.'/);
 });

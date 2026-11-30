@@ -2,11 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
+import { EmailTemplateSelector } from "@/components/EmailTemplateSelector";
+import { selectStudentEmailTemplates } from "@/lib/communication-templates";
 import { fetchCommunicationTemplates, fetchStudents, previewStudentTemplateCommunication, sendStudentTemplateCommunication } from "@/lib/data";
 import { formatPersonName } from "@/lib/format";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
-
-const supportedVariables = new Set(["student_name", "student_email", "recipient_name", "school_name"]);
 
 export function StudentTemplateComposer({ studentId, onCancel, onSent }) {
   const { session } = useAuth();
@@ -25,11 +25,7 @@ export function StudentTemplateComposer({ studentId, onCancel, onSent }) {
       if (!supabase || !session) return;
       const { data, error } = await fetchCommunicationTemplates(supabase);
       if (!active) return;
-      const selectable = (data || []).filter((template) =>
-        template.status === "active" &&
-        template.template_key !== "student_departure_confirmation" &&
-        (template.variable_keys || []).every((key) => supportedVariables.has(key))
-      );
+      const selectable = selectStudentEmailTemplates(data || []);
       setTemplates(selectable);
       setTemplateKey(selectable[0]?.template_key || "");
       setState({ error: error?.message || "", loading: false, sending: false });
@@ -85,33 +81,30 @@ export function StudentTemplateComposer({ studentId, onCancel, onSent }) {
           </div>
           <button className="ghost-button" onClick={onCancel} type="button">Cancel</button>
         </header>
-        {state.error ? <p className="inline-alert" role="alert">{state.error}</p> : null}
         <div className="student-form">
-          <label>
-            <span>Template</span>
-            <select disabled={state.loading || state.sending} onChange={(event) => {
-              setTemplateKey(event.target.value);
+          <div className="confirmation-modal-body">
+            {state.error ? <p className="inline-alert" role="alert">{state.error}</p> : null}
+            <EmailTemplateSelector disabled={state.loading || state.sending} onChange={(value) => {
+              setTemplateKey(value);
               setPreview(null);
-            }} value={templateKey}>
-              {templates.map((template) => <option key={template.id} value={template.template_key}>{template.name}</option>)}
-            </select>
-          </label>
-          {!studentId ? <>
-            <label><span>Find student</span><input onChange={(event) => setStudentSearch(event.target.value)} placeholder="Search by name" type="search" value={studentSearch} /></label>
-            <label><span>Student</span><select onChange={(event) => { setSelectedStudentId(event.target.value); setPreview(null); }} value={selectedStudentId}>
-              <option value="">Choose a student</option>
-              {studentOptions.map((student) => <option key={student.id} value={student.id}>{formatPersonName(student)}</option>)}
-            </select></label>
-          </> : null}
-          {!state.loading && !templates.length ? <p>No active student email templates are available.</p> : null}
-          {preview ? (
-            <div className="communication-preview" aria-label="Email preview">
-              <p><strong>To:</strong> {preview.recipient}</p>
-              <p><strong>Subject:</strong> {preview.subject}</p>
-              <p><strong>Message:</strong></p>
-              <pre className="communication-preview-body">{preview.body}</pre>
-            </div>
-          ) : null}
+            }} templates={templates} value={templateKey} />
+            {!studentId ? <>
+              <label><span>Find student</span><input onChange={(event) => setStudentSearch(event.target.value)} placeholder="Search by name" type="search" value={studentSearch} /></label>
+              <label><span>Student</span><select onChange={(event) => { setSelectedStudentId(event.target.value); setPreview(null); }} value={selectedStudentId}>
+                <option value="">Choose a student</option>
+                {studentOptions.map((student) => <option key={student.id} value={student.id}>{formatPersonName(student)}</option>)}
+              </select></label>
+            </> : null}
+            {!state.loading && !templates.length ? <p>No active student email templates are available.</p> : null}
+            {preview ? (
+              <div className="communication-preview" aria-label="Email preview">
+                <p><strong>To:</strong> {preview.recipient}</p>
+                <p><strong>Subject:</strong> {preview.subject}</p>
+                <p><strong>Message:</strong></p>
+                <pre className="communication-preview-body">{preview.body}</pre>
+              </div>
+            ) : null}
+          </div>
           <div className="form-actions communication-form-actions">
             <button className="secondary-button" onClick={onCancel} type="button">Cancel</button>
             <button className="secondary-button" disabled={!templateKey || !selectedStudentId || state.loading || state.sending} onClick={handlePreview} type="button">

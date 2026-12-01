@@ -18,6 +18,7 @@ import {
 } from "@/lib/data";
 import { financialDocumentsUpdatedEvent } from "@/lib/financial-documents";
 import { formatCountBadgeValue, ricoCancellationFilterRequestedEvent, ricoCancellationUpdatedEvent } from "@/lib/navigation-badges";
+import { groupVisibleNavigation } from "@/lib/navigation-sections";
 import {
   canManageFinancialDocuments,
   canManageFinance,
@@ -58,6 +59,7 @@ export function AdminShell({ children }) {
   const router = useRouter();
   const { configured, loading, profile, profileError, session, signOut } = useAuth();
   const navigation = getVisibleNavigation(profile);
+  const navigationGroups = groupVisibleNavigation(navigation);
   const highestRole = getHighestRole(profile);
   const mayManageFinancialDocuments = canManageFinancialDocuments(profile);
   const mayManageFinance = canManageFinance(profile);
@@ -193,45 +195,46 @@ export function AdminShell({ children }) {
     router.replace("/login/");
   }
 
-  function renderNavigationLinks({ onNavigate } = {}) {
-    return navigation.map((item) => {
-      let badgeValue = "";
-      if (item.href === "/trial-lessons/") {
-        badgeValue = formatCountBadgeValue(pendingTrialBookingCount);
-      }
-      if (item.href === "/questions/") {
-        badgeValue = formatCountBadgeValue(studentQuestionCount);
-      }
-      if (item.href === "/expenses/financial-docs/") {
-        badgeValue = formatCountBadgeValue(financialDocumentCount);
-      }
-      if (item.href === "/todo/") {
-        badgeValue = formatCountBadgeValue(officeTodoCount);
-      }
-      if (item.href === "/finance/") {
-        badgeValue = formatCountBadgeValue(ricoCancellationCount);
-      }
+  function renderNavigationLink(item, onNavigate) {
+    let badgeValue = "";
+    if (item.href === "/trial-lessons/") {
+      badgeValue = formatCountBadgeValue(pendingTrialBookingCount);
+    }
+    if (item.href === "/questions/") {
+      badgeValue = formatCountBadgeValue(studentQuestionCount);
+    }
+    if (item.href === "/expenses/financial-docs/") {
+      badgeValue = formatCountBadgeValue(financialDocumentCount);
+    }
+    if (item.href === "/todo/") {
+      badgeValue = formatCountBadgeValue(officeTodoCount);
+    }
+    if (item.href === "/finance/") {
+      badgeValue = formatCountBadgeValue(ricoCancellationCount);
+    }
 
-      return (
-        <Link
-          className={`nav-link ${isNavigationItemActive(pathname, item.href) ? "active" : ""}`}
-          href={item.href === "/finance/" && badgeValue ? "/finance/?filter=rico-cancellation#monthly-billing" : item.href}
-          key={item.href}
-          onClick={() => {
-            if (item.href === "/finance/" && badgeValue) {
-              window.dispatchEvent(new Event(ricoCancellationFilterRequestedEvent));
-            }
-            onNavigate?.();
-          }}
-        >
-          <span className="nav-link-label">
-            <ActionIcon className="nav-link-icon" name={navigationIcons[item.href]} />
-            <span>{item.label}</span>
-          </span>
-          {badgeValue ? <span className={`nav-count-badge ${item.href === "/questions/" ? "danger" : "warning"}`}>{badgeValue}</span> : null}
-        </Link>
-      );
-    });
+    const isActive = isNavigationItemActive(pathname, item.href);
+
+    return (
+      <Link
+        aria-current={isActive ? "page" : undefined}
+        className={`nav-link ${isActive ? "active" : ""}`}
+        href={item.href === "/finance/" && badgeValue ? "/finance/?filter=rico-cancellation#monthly-billing" : item.href}
+        key={item.href}
+        onClick={() => {
+          if (item.href === "/finance/" && badgeValue) {
+            window.dispatchEvent(new Event(ricoCancellationFilterRequestedEvent));
+          }
+          onNavigate?.();
+        }}
+      >
+        <span className="nav-link-label">
+          <ActionIcon className="nav-link-icon" name={navigationIcons[item.href]} />
+          <span className="nav-link-text">{item.label}</span>
+        </span>
+        {badgeValue ? <span className={`nav-count-badge ${item.href === "/questions/" ? "danger" : "warning"}`}>{badgeValue}</span> : null}
+      </Link>
+    );
   }
 
   if (loading) {
@@ -295,7 +298,14 @@ export function AdminShell({ children }) {
         </Link>
 
         <nav className="nav-list" aria-label="Main navigation">
-          {renderNavigationLinks({ onNavigate: () => setMobileNavigationOpen(false) })}
+          {navigationGroups.map((group) => (
+            <section aria-label={group.label} className="nav-section" key={group.label}>
+              <h2 className="nav-section-heading">{group.label}</h2>
+              <div className="nav-section-links">
+                {group.items.map((item) => renderNavigationLink(item, () => setMobileNavigationOpen(false)))}
+              </div>
+            </section>
+          ))}
         </nav>
 
         <div className="mobile-drawer-footer">

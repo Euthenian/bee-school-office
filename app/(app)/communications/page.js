@@ -36,6 +36,7 @@ function CommunicationsContent() {
   const mayEditTemplates = canManageBilling(profile);
   const [state, setState] = useState({ communications: [], error: "", loading: true });
   const [composerOpen, setComposerOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState("templates");
   const [sendNotice, setSendNotice] = useState("");
   const [historyVersion, setHistoryVersion] = useState(0);
   const [viewedEmail, setViewedEmail] = useState(null);
@@ -93,42 +94,56 @@ function CommunicationsContent() {
   return (
     <>
       <PageHeader
+        className="communication-page-header"
         eyebrow="Communications"
         title="Communication Center"
-        description="Choose a student and template, preview the resolved email, and review communication history."
+        description="Send emails to students and manage reusable email templates for your school."
         actions={
-          studentId ? (
-            <Link className="secondary-button" href={`/students/profile/?id=${studentId}`}>
-              Back to student
-            </Link>
-          ) : null
+          <div className="communication-page-actions">
+            {studentId ? (
+              <Link className="secondary-button" href={`/students/profile/?id=${studentId}`}>
+                Back to student
+              </Link>
+            ) : null}
+            <button className="primary-button button-with-icon communication-page-send" onClick={() => { setSendNotice(""); setComposerOpen(true); }} type="button">
+              <ActionIcon name="send" /> Send email
+            </button>
+          </div>
         }
       />
 
       {state.error ? <p className="inline-alert">{state.error}</p> : null}
 
-      <DataSurface aria-label="Send email" className="communication-center-section communication-send-card tone-green">
-        <div className="communication-center-heading">
-          <div className="communication-send-title">
-            <span className="metric-card-icon"><ActionIcon name="mail" /></span>
-            <div>
-              <h2>Send</h2>
-              <p>Choose a template and student, then preview the resolved email before sending.</p>
-            </div>
-          </div>
-          <button className="primary-button button-with-icon" onClick={() => { setSendNotice(""); setComposerOpen(true); }} type="button">
-            <ActionIcon name="send" /> Send email
+      <section aria-label="Communication workspace" className="communication-workspace">
+        <div aria-label="Communication sections" className="communication-workspace-tabs" role="tablist">
+          <button aria-controls="communication-send-panel" aria-selected={activeTab === "send"} className={activeTab === "send" ? "communication-workspace-tab is-active" : "communication-workspace-tab"} id="communication-send-tab" onClick={() => setActiveTab("send")} role="tab" type="button">
+            <ActionIcon name="mail" /> Send
+          </button>
+          <button aria-controls="communication-templates-panel" aria-selected={activeTab === "templates"} className={activeTab === "templates" ? "communication-workspace-tab is-active" : "communication-workspace-tab"} id="communication-templates-tab" onClick={() => setActiveTab("templates")} role="tab" type="button">
+            <ActionIcon name="layers" /> Templates
           </button>
         </div>
-        {sendNotice ? <p className="inline-success">{sendNotice}</p> : null}
-      </DataSurface>
-
-      <CommunicationTemplateManager canEdit={mayEditTemplates} session={session} />
+        <div aria-labelledby="communication-send-tab" className="communication-workspace-content" hidden={activeTab !== "send"} id="communication-send-panel" role="tabpanel">
+          <div className="communication-send-tab-content">
+            <span className="communication-send-tab-icon"><ActionIcon name="mail" /></span>
+            <h2>Send an email</h2>
+            <p>Choose a student and template, then preview the resolved email before sending.</p>
+            <button className="primary-button button-with-icon" onClick={() => { setSendNotice(""); setComposerOpen(true); }} type="button">
+              <ActionIcon name="send" /> Send email
+            </button>
+            {sendNotice ? <p className="inline-success" role="status">{sendNotice}</p> : null}
+          </div>
+        </div>
+        <div aria-labelledby="communication-templates-tab" className="communication-workspace-content" hidden={activeTab !== "templates"} id="communication-templates-panel" role="tabpanel">
+          <CommunicationTemplateManager canEdit={mayEditTemplates} session={session} />
+        </div>
+      </section>
 
       <AutomatedCommunications profile={profile} session={session} />
 
       {composerOpen ? <CommunicationComposer context={{ studentId, studentTemplateMode: true }} onCancel={() => setComposerOpen(false)} onSent={() => {
         setComposerOpen(false);
+        setActiveTab("send");
         setSendNotice("Email queued. Its delivery status appears in history below.");
         setHistoryVersion((current) => current + 1);
       }} /> : null}

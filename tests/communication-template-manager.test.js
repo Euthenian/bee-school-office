@@ -119,7 +119,7 @@ test("all manual composers share the searchable category selector", () => {
   assert.match(selector, /subject_template/);
   assert.match(selector, /<optgroup/);
   assert.match(selector, /freeWriteLabel/);
-  assert.match(manager, /groupCommunicationTemplates\(shownTemplates\)/);
+  assert.match(manager, /groupManagerTemplates\(shownTemplates, schoolOrders\)/);
   assert.match(manager, /updateFilter\("category"/);
 });
 
@@ -171,7 +171,7 @@ test("variables are detected, normalized, and checked before saving", () => {
 test("duplicates are inactive custom copies; search and filters narrow the list", () => {
   const system = { id: "1", template_key: "no_show_follow_up", category: "trial_lessons_follow_up", is_system: true, name: "No-show follow-up", subject_template: "Follow-up", body_template: "Hello", status: "active" };
   assert.deepEqual(buildDuplicateTemplateDraft(system), {
-    id: null, is_system: false, category: "trial_lessons_follow_up", name: "No-show follow-up (copy)", subject_template: "Follow-up", body_template: `Hello\n\n${OFFICIAL_EMAIL_SIGNATURE}`, status: "inactive"
+    id: null, is_system: false, category: "trial_lessons_follow_up", subcategory: null, name: "No-show follow-up (copy)", subject_template: "Follow-up", body_template: `Hello\n\n${OFFICIAL_EMAIL_SIGNATURE}`, status: "inactive"
   });
 
   const templates = [
@@ -241,19 +241,20 @@ test("the database protects system templates, keys, and rows", () => {
 test("the manager offers each action to the right people and templates", () => {
   assert.match(center, /<CommunicationTemplateManager canEdit=\{mayEditTemplates\} session=\{session\} \/>/);
   assert.match(center, /const mayEditTemplates = canManageBilling\(profile\);/);
-  assert.match(manager, /\{canEdit \? \(\s*<button className="primary-button button-with-icon" onClick=\{\(\) => openForm\("create"\)\} type="button">\s*<ActionIcon name="plus" \/> Create template/);
+  assert.match(manager, /\{canEdit \? \(\s*<button className="primary-button button-with-icon email-template-create" onClick=\{\(\) => openForm\("create"\)\} type="button">\s*<ActionIcon name="plus" \/> Create template/);
   // Preview for everyone; Edit, Duplicate and the status action only for super admins.
   assert.match(manager, /<ActionIcon name="eye" \/> Preview\s*<\/button>\s*\{canEdit \? <>/);
-  assert.match(manager, /<TemplateRowActions\s+busy=\{Boolean\(statusActionId\)\}\s+canEdit=\{canEdit\}/);
-  assert.match(manager, /className="secondary-button action-icon-button" disabled=\{busy\}/);
-  assert.match(manager, /\{template\.status === "inactive" \|\| !template\.is_system \? \(/);
-  for (const label of ["Edit", "Duplicate"]) {
-    assert.match(manager, new RegExp(`aria-label=\\{\`${label} \\$\\{template\\.name\\}\`\\}[^\\n]*title="${label}"`));
-  }
+  assert.match(manager, /<TemplateRowActions\s+busy=\{Boolean\(statusActionId\) \|\| reorderBusy\}\s+canEdit=\{canEdit\}/);
+  assert.match(manager, /className="secondary-button button-with-icon template-row-action" disabled=\{busy\}/);
+  assert.match(manager, /template\.status === "inactive" \|\| !template\.is_system \? <button/);
+  assert.match(manager, /aria-label=\{`Edit \$\{template\.name\}`\}/);
+  assert.match(manager, /aria-label=\{`More actions for \$\{template\.name\}`\}/);
+  assert.match(manager, /onOpenForm\("duplicate", template\)/);
   assert.match(manager, /<StatusBadge value=\{template\.status\} \/>/);
   assert.match(manager, /<StatusBadge value=\{template\.is_system \? "system" : "custom"\} \/>/);
-  assert.match(manager, /<DataSurface aria-label="Templates" className="communication-center-section redesigned-list-surface">/);
-  assert.match(manager, /<div className="toolbar communication-template-toolbar">/);
+  assert.match(manager, /<DataSurface aria-label="Templates" className="communication-center-section redesigned-list-surface email-template-manager">/);
+  assert.match(manager, /<div className="email-template-filter-panel">/);
+  assert.match(manager, /<div className="email-template-results">/);
   for (const label of ["Template name", "Email subject", "Message body", "Insert variable"]) {
     assert.match(manager, new RegExp(`<span>${label}</span>`));
   }

@@ -12,6 +12,7 @@ export function StudentClassAssignment({
   billingPlans = [],
   classLevels = [],
   classes = [],
+  classRequired = true,
   form,
   loadingBillingPlans,
   loadingClasses,
@@ -62,7 +63,7 @@ export function StudentClassAssignment({
           <select
             disabled={!form.schoolId || loadingClasses}
             onChange={(event) => updateClass(event.target.value)}
-            required
+            required={classRequired}
             value={form.classId}
           >
             <option value="">{loadingClasses ? "Loading class times..." : "Select a class time"}</option>
@@ -72,6 +73,7 @@ export function StudentClassAssignment({
               </option>
             ))}
           </select>
+          {!classRequired ? <small>Leave this blank until the regular lesson schedule is confirmed.</small> : null}
         </label>
         <label>
           Lesson package

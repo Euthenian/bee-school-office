@@ -1314,7 +1314,7 @@ test("trial lessons surface pending booking review and conversion through the at
   assert.match(pendingTrialBookingReviewPage, /Use first preference/);
   assert.match(pendingTrialBookingReviewPage, /Use second preference/);
   assert.match(pendingTrialBookingReviewPage, /pendingImport\.review_status === "reviewed" && pendingImport\.parse_status === "parsed" && !alreadyConverted/);
-  assert.match(pendingTrialBookingReviewPage, /conversionForm\.trialDate &&\s+conversionForm\.trialTime/);
+  assert.match(pendingTrialBookingReviewPage, /getTrialBookingConversionErrors\(conversionForm\)/);
   assert.doesNotMatch(pendingTrialBookingsPage, /createTrialLesson|create_trial_lesson_mvp|from\("trial_lessons"\)|from\("prospects"\)/);
   assert.doesNotMatch(pendingTrialBookingReviewPage, /from\("trial_lessons"\)|from\("prospects"\)|from\("prospect_contacts"\)/);
 });
@@ -1839,15 +1839,15 @@ test("student edit state preserves relational form values", () => {
   assert.deepEqual(serializeNoteRows(editState.notes)[0].id, "note-1");
 });
 
-test("converted trial lessons link by stored student id without redundant action text", () => {
-  assert.match(trialLessonsPage, /className="convert-button action-icon-button"/);
-  assert.doesNotMatch(trialLessonsPage, />\s*Converted\s*</);
+test("converted trial lessons link by stored student id with a persistent converted action", () => {
+  assert.match(trialLessonsPage, /className="convert-button button-with-icon"/);
+  assert.match(trialLessonsPage, /<ActionIcon name="check" \/> Converted/);
   assert.match(trialLessonsPage, /const convertedParticipant = trialLesson\.trial_lesson_participants\?\.find/);
   assert.match(trialLessonsPage, /const linkedStudentId = trialLesson\.converted_student_id \|\| convertedParticipant\?\.converted_student_id/);
   assert.match(trialLessonsPage, /\{linkedStudentId \? \(/);
   assert.match(trialLessonsPage, /href=\{`\/students\/profile\/\?id=\$\{linkedStudentId\}`\}/);
-  assert.match(trialLessonsPage, /aria-label="View student"/);
-  assert.match(trialLessonsPage, /<ActionIcon name="eye" \/>/);
+  assert.match(trialLessonsPage, /aria-label="Open converted student profile"/);
+  assert.match(trialLessonsPage, /<StatusBadge value=\{linkedStudentId \? "converted"/);
 });
 
 test("trial lesson actions distinguish booking confirmation from student conversion", () => {

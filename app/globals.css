@@ -186,6 +186,7 @@ textarea:focus {
 .outline-button,
 .ghost-button,
 .convert-button,
+.converted-button,
 .danger-button {
   align-items: center;
   border-radius: var(--radius-sm);
@@ -290,6 +291,45 @@ textarea:focus {
 .convert-button:focus-visible {
   outline: 2px solid #d7a81e;
   outline-offset: 2px;
+}
+
+.converted-button {
+  background: var(--brand);
+  border: 1px solid var(--brand-dark);
+  box-shadow: 0 2px 7px rgba(8, 101, 66, 0.2);
+  color: #ffffff;
+  font-weight: 800;
+}
+
+.converted-button:hover {
+  background: var(--brand-dark);
+  border-color: var(--brand-dark);
+  color: #ffffff;
+  text-decoration: none;
+}
+
+.converted-button:focus-visible {
+  outline: 2px solid var(--brand-dark);
+  outline-offset: 2px;
+}
+
+.convert-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.button-spinner {
+  animation: button-spin 0.8s linear infinite;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  display: inline-block;
+  height: 16px;
+  width: 16px;
+}
+
+@keyframes button-spin {
+  to { transform: rotate(360deg); }
 }
 
 .danger-button {
@@ -968,28 +1008,35 @@ textarea:focus {
 
 .pending-bookings-banner {
   align-items: center;
-  background: var(--warning-bg);
-  border-color: var(--warning-border);
+  background: #f8fbf9;
+  border-color: #dceae2;
   display: flex;
-  gap: 18px;
+  gap: 14px;
   justify-content: space-between;
-  padding: var(--card-padding);
+  padding: 12px 16px;
 }
 
 .pending-bookings-banner div {
-  display: grid;
-  gap: 6px;
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
 }
 
 .pending-bookings-banner strong {
-  color: var(--warning-text);
-  font-size: 1.7rem;
+  color: var(--brand-dark);
+  font-size: 1.2rem;
   line-height: 1;
 }
 
 .pending-bookings-banner span {
   color: var(--muted);
-  font-weight: 650;
+  font-weight: 550;
+}
+
+.pending-bookings-banner .eyebrow {
+  color: var(--brand-dark);
+  margin: 0;
 }
 
 .surface-header {
@@ -1045,7 +1092,68 @@ th {
 }
 
 .trial-lessons-surface {
+  border-color: #dceae2;
+  box-shadow: 0 6px 20px rgba(23, 36, 60, 0.07);
   overflow: visible;
+}
+
+.trial-lessons-surface th {
+  background: #f3f8f5;
+  color: #3e5865;
+}
+
+.trial-lessons-page-header {
+  align-items: center;
+  background: linear-gradient(110deg, #f8fcfa, #e9f7ef);
+  border: 1px solid #d6ebe0;
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow);
+  padding: 22px 24px;
+}
+
+.trial-lessons-page-header > div {
+  min-width: 0;
+}
+
+.trial-lessons-page-header .eyebrow {
+  color: var(--brand-dark);
+  font-weight: 800;
+  letter-spacing: 0.035em;
+}
+
+.trial-lessons-page-header h1 {
+  letter-spacing: -0.025em;
+}
+
+.trial-lessons-toolbar {
+  align-items: end;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: flex-start;
+  padding: 14px 16px;
+}
+
+.trial-lessons-toolbar .search-field {
+  display: grid;
+  flex: 1 1 170px;
+  gap: 6px;
+  max-width: none;
+  min-width: 0;
+  width: auto;
+}
+
+.trial-lessons-toolbar .search-field:first-child {
+  flex-basis: 260px;
+}
+
+.trial-lessons-toolbar .search-field input,
+.trial-lessons-toolbar .search-field select {
+  min-width: 0;
+  width: 100%;
 }
 
 .trial-lessons-surface .responsive-table {
@@ -1743,6 +1851,7 @@ dd {
 .table-actions .secondary-button,
 .table-actions .ghost-button,
 .table-actions .convert-button,
+.table-actions .converted-button,
 .table-actions .danger-button {
   font-size: 0.86rem;
   min-height: 34px;
@@ -2827,14 +2936,34 @@ dd {
 }
 
 .sidebar .nav-link.active {
-  background: #e5f8ec;
-  box-shadow: inset 3px 0 #20b66b;
-  color: #08643e;
+  background: #c6efd8;
+  box-shadow: 0 2px 9px rgba(8, 101, 66, 0.14);
+  color: #075735;
   font-weight: 800;
 }
 
 .sidebar .nav-link.active .nav-link-icon {
-  color: #08794c;
+  color: #075735;
+}
+
+.sidebar .nav-link.active:hover {
+  background: #b8e9ce;
+}
+
+@media (max-width: 640px) {
+  .trial-lessons-page-header {
+    padding: 18px;
+  }
+
+  .trial-lessons-toolbar .search-field,
+  .trial-lessons-toolbar .search-field:first-child {
+    flex: 0 1 auto;
+    width: 100%;
+  }
+
+  .trial-lessons-toolbar .toolbar-filter-actions {
+    margin-left: 0;
+  }
 }
 
 .sidebar-decoration {

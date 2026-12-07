@@ -25,6 +25,7 @@ import {
   updateStudent
 } from "@/lib/data";
 import { formatEnrollment, formatPersonName, formatStudentAge } from "@/lib/format";
+import { getActiveEnrollment } from "@/lib/class-details";
 import { canCreateStudents, canManageFinance } from "@/lib/roles";
 import { createEmptyStudentForm, createStudentEditState, studentStatuses, validateGuardianRows } from "@/lib/student-form";
 import { billingMonthFromDate, getTokyoDateKey, minimumBillingMonthFromNotice, validateDepartureConfirmation } from "@/lib/student-departure";
@@ -272,8 +273,8 @@ function EditStudentContent() {
       }
     }
 
-    if (!form.classId) {
-      setError("Select a class time.");
+    if (!form.classId && (getActiveEnrollment(state.student?.student_enrollments) || form.assignedTeacherStaffId)) {
+      setError("Select a class time before assigning a teacher or changing an existing class.");
       setSubmitting(false);
       return;
     }
@@ -538,6 +539,7 @@ function EditStudentContent() {
             billingPlans={billingPlanOptions}
             classLevels={classLevels}
             classes={classes}
+            classRequired={Boolean(getActiveEnrollment(state.student?.student_enrollments))}
             form={form}
             loadingBillingPlans={loadingFoundation}
             loadingClasses={loadingClasses}

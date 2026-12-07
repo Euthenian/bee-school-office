@@ -453,11 +453,30 @@ export default function TrialLessonsPage() {
       ? await convertTrialLessonParticipant(supabase, trialLessonId, participantId)
       : await convertTrialLessonProspect(supabase, trialLessonId);
     if (error) {
-      setState((current) => ({ ...current, error: error.message }));
+      console.error("Trial lesson conversion RPC failed", {
+        trialLessonId, participantId: participantId || null, code: error.code, constraint: error.constraint
+      });
+      setState((current) => ({ ...current, error: "Could not convert this trial lesson. Refresh the page and retry. If it still fails, contact an administrator." }));
       setConvertingId("");
       return;
     }
 
+    const verification = await fetchTrialLessons(supabase, { trialLessonId });
+    const savedTrial = verification.data?.find((item) => item.id === trialLessonId);
+    const linkedIds = [savedTrial?.converted_student_id,
+      ...(savedTrial?.trial_lesson_participants || []).map((item) => item.converted_student_id)];
+    if (verification.error || !studentId || savedTrial?.status !== "joined" || !linkedIds.includes(studentId)) {
+      console.error("Trial lesson conversion verification failed", {
+        trialLessonId, code: verification.error?.code, hasStudentId: Boolean(studentId)
+      });
+      setState((current) => ({ ...current, error: "Conversion could not be verified. Refresh this page before retrying; the student may already be linked." }));
+      setConvertingId("");
+      setRefreshKey((current) => current + 1);
+      return;
+    }
+
+    setState((current) => ({ ...current, trialLessons: current.trialLessons.map((item) => item.id === trialLessonId ? savedTrial : item) }));
+    setRefreshKey((current) => current + 1);
     router.push(`/students/profile/?id=${studentId}`);
   }
 
@@ -488,16 +507,30 @@ export default function TrialLessonsPage() {
       levelId: conversionCompletion.levelId
     });
     if (detailsResult.error) {
-      setConversionCompletion((current) => (current ? { ...current, converting: false, error: detailsResult.error.message } : current));
+      console.error("Trial lesson conversion details update failed", { trialLessonId, code: detailsResult.error.code });
+      setConversionCompletion((current) => (current ? { ...current, converting: false, error: "Could not save the trial lesson details. Refresh the page and try again." } : current));
       return;
     }
 
     const { data: studentId, error } = await convertTrialLessonProspect(supabase, trialLessonId);
     if (error) {
-      setConversionCompletion((current) => (current ? { ...current, converting: false, error: error.message } : current));
+      console.error("Trial lesson conversion RPC failed", { trialLessonId, code: error.code, constraint: error.constraint });
+      setConversionCompletion((current) => (current ? { ...current, converting: false, error: "Could not convert this trial lesson. Refresh the page and retry. If it still fails, contact an administrator." } : current));
       return;
     }
 
+    const verification = await fetchTrialLessons(supabase, { trialLessonId });
+    const savedTrial = verification.data?.find((item) => item.id === trialLessonId);
+    if (verification.error || !studentId || savedTrial?.status !== "joined" ||
+      savedTrial.converted_student_id !== studentId) {
+      console.error("Trial lesson conversion verification failed", { trialLessonId, code: verification.error?.code });
+      setConversionCompletion((current) => (current ? { ...current, converting: false, error: "Conversion could not be verified. Refresh this page before retrying; the student may already be linked." } : current));
+      setRefreshKey((current) => current + 1);
+      return;
+    }
+
+    setState((current) => ({ ...current, trialLessons: current.trialLessons.map((item) => item.id === trialLessonId ? savedTrial : item) }));
+    setRefreshKey((current) => current + 1);
     setConversionCompletion(null);
     router.push(`/students/profile/?id=${studentId}`);
   }
@@ -918,6 +951,7 @@ export default function TrialLessonsPage() {
   return (
     <>
       <PageHeader
+        className="trial-lessons-page-header"
         eyebrow="Trial lesson management"
         title="Trial Lessons"
         description="Manage prospects, trial bookings, and conversion history without creating students before they join."
@@ -957,7 +991,7 @@ export default function TrialLessonsPage() {
         </DataSurface>
       ) : null}
 
-      <div className="toolbar">
+      <div className="toolbar trial-lessons-toolbar">
         <label className="search-field">
           <span>Search trial lessons</span>
           <input
@@ -1912,6 +1946,7 @@ function TrialLessonDetailsDialog({ details, onClose }) {
   const trialLesson = details.trialLesson;
   const prospect = trialLesson?.prospects;
   const participants = trialLesson?.trial_lesson_participants || [];
+  const isConverted = Boolean(trialLesson?.converted_student_id || participants.some((item) => item.converted_student_id));
   const contacts = prospect?.prospect_contacts || [];
   const linkedPackage = details.linkedPackage?.trial_packages;
   const packageLabel = linkedPackage
@@ -1940,7 +1975,7 @@ function TrialLessonDetailsDialog({ details, onClose }) {
             <div><dt>Age group</dt><dd>{participants.map((participant) => participant.age_group?.label).filter(Boolean).join(", ") || "Not set"}</dd></div>
             <div><dt>Course / level</dt><dd>{formatTrialLevel(trialLesson)}</dd></div>
             <div><dt>Lesson type</dt><dd>{formatLessonType(trialLesson.lesson_type)}</dd></div>
-            <div><dt>Booking status</dt><dd>{trialLesson.status ? formatTrialStatus(trialLesson.status) : "Not set"}</dd></div>
+            <div><dt>Booking status</dt><dd>{isConverted ? "Converted" : trialLesson.status ? formatTrialStatus(trialLesson.status) : "Not set"}</dd></div>
             <div><dt>Inquiry method</dt><dd>{prospect?.inquiry_methods?.label || "Not set"}</dd></div>
             <div><dt>Acquisition source</dt><dd>{prospect?.acquisition_sources?.label || "Not set"}</dd></div>
             <div><dt>Customer request</dt><dd className="preserve-lines">{trialLesson.customer_request || "Not set"}</dd></div>
@@ -2042,7 +2077,7 @@ function TrialLessonRow({
       <td>{formatTeacherName(trialLesson.assigned_teacher)}</td>
       <td>{[prospect?.inquiry_methods?.label, prospect?.acquisition_sources?.label].filter(Boolean).join(" / ") || "Not set"}</td>
       <td>
-        <StatusBadge value={trialLesson.status || "unresolved"} />
+        <StatusBadge value={linkedStudentId ? "converted" : trialLesson.status || "unresolved"} />
         {trialLesson.status === "no_show" ? <FollowUpStatus trialLesson={trialLesson} /> : null}
       </td>
       <td>
@@ -2059,37 +2094,36 @@ function TrialLessonRow({
             <>
             {linkedStudentId ? (
               <Link
-                aria-label="View student"
-                className="primary-button action-icon-button"
+                aria-label="Open converted student profile"
+                className="converted-button button-with-icon"
                 href={`/students/profile/?id=${linkedStudentId}`}
-                title="View student"
               >
-                <ActionIcon name="eye" />
+                <ActionIcon name="check" /> Converted
               </Link>
             ) : conversionParticipants.length ? (
               conversionParticipants.map((item) => (
                 <button
                   aria-label={`Convert ${item.japanese_name}`}
-                  className="convert-button action-icon-button"
+                  className="convert-button button-with-icon"
                   disabled={Boolean(convertingId)}
                   key={item.id}
                   onClick={() => onConvert(trialLesson, item.id)}
-                  title={convertingId === item.id ? "Converting..." : `Convert ${item.japanese_name}`}
                   type="button"
                 >
-                  <ActionIcon name="user-plus" />
+                  {convertingId === item.id ? <span aria-hidden="true" className="button-spinner" /> : <ActionIcon name="user-plus" />}
+                  {convertingId === item.id ? "Converting..." : "Convert"}
                 </button>
               ))
             ) : canConvertMissingParticipant ? (
               <button
                 aria-label="Convert prospect to student"
-                className="convert-button action-icon-button"
+                className="convert-button button-with-icon"
                 disabled={Boolean(convertingId)}
                 onClick={() => onConvert(trialLesson)}
-                title={convertingId === fallbackConversionId ? "Converting..." : "Convert to student"}
                 type="button"
               >
-                <ActionIcon name="user-plus" />
+                {convertingId === fallbackConversionId ? <span aria-hidden="true" className="button-spinner" /> : <ActionIcon name="user-plus" />}
+                {convertingId === fallbackConversionId ? "Converting..." : "Convert"}
               </button>
             ) : null}
             {canConfirm ? (

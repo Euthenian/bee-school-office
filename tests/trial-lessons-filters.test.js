@@ -287,8 +287,9 @@ test("trial lesson column filters layer on fetched rows and leave actions unfilt
   assert.match(trialLessonsPage, /onViewDetails=\{openTrialLessonDetails\}/);
   assert.match(trialLessonsPage, /View Details/);
   assert.match(trialLessonsPage, /const linkedStudentId = trialLesson\.converted_student_id \|\| convertedParticipant\?\.converted_student_id/);
-  assert.match(trialLessonsPage, /aria-label="View student"/);
-  assert.match(trialLessonsPage, /<ActionIcon name="eye" \/>/);
+  assert.match(trialLessonsPage, /aria-label="Open converted student profile"/);
+  assert.match(trialLessonsPage, /<ActionIcon name="check" \/> Converted/);
+  assert.match(trialLessonsPage, /<StatusBadge value=\{linkedStudentId \? "converted"/);
   assert.doesNotMatch(trialLessonsPage, /label="Actions"[\s\S]*ColumnFilterHeader/);
 });
 

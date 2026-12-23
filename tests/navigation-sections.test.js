@@ -16,7 +16,7 @@ test("every existing navigation route appears once in the requested section and 
     ["/staff/", "/teachers/", "/users/"],
     ["/communications/"],
     ["/finance/", "/payroll/", "/billing/", "/expenses/", "/expenses/financial-docs/"],
-    ["/questions/", "/schools/", "/settings/"]
+    ["/questions/", "/schools/", "/school-calendar/", "/settings/"]
   ]);
 });
 

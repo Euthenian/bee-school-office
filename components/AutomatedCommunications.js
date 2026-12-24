@@ -11,12 +11,12 @@ import { getSupabaseBrowserClient } from "@/lib/supabase";
 
 const templateKey = "monthly_calendar_reminder";
 
-export function AutomatedCommunications({ profile, session }) {
+export function AutomatedCommunications({ profile, session, preferredOrganizationId = "", onStatusChanged }) {
   const organizations = useMemo(() => (profile?.organization_memberships || [])
     .filter((membership) => membership.role === "super_admin" || membership.role === "franchise_owner")
     .map((membership) => ({ id: membership.organization_id, name: membership.organizations?.name || "Organization" })), [profile]);
   const [selectedOrganizationId, setSelectedOrganizationId] = useState("");
-  const organizationId = selectedOrganizationId || organizations[0]?.id || "";
+  const organizationId = preferredOrganizationId || selectedOrganizationId || organizations[0]?.id || "";
   const [status, setStatus] = useState(null);
   const [form, setForm] = useState({ enabled: false, day: "", time: "" });
   const [studentSearch, setStudentSearch] = useState("");
@@ -77,6 +77,7 @@ export function AutomatedCommunications({ profile, session }) {
     const result = await fetchMonthlyCalendarReminderStatus(getSupabaseBrowserClient(), organizationId);
     setStatus(result.data || null);
     setState({ busy: false, error: result.error?.message || "", notice: "Automation settings saved." });
+    if (!result.error) onStatusChanged?.();
   }
 
   async function showPreview() {
@@ -96,6 +97,7 @@ export function AutomatedCommunications({ profile, session }) {
     );
     if (!error) setStatus(data || null);
     setState((current) => ({ ...current, busy: false, error: error?.message || "" }));
+    if (!error) onStatusChanged?.();
   }
 
   return (
@@ -106,7 +108,7 @@ export function AutomatedCommunications({ profile, session }) {
       <h3>Monthly Calendar Reminder</h3>
       {!organizations.length ? <p>Automation settings are available to organization administrators.</p> : null}
       {organizations.length ? <>
-        {organizations.length > 1 ? <label className="student-form"><span>Organization</span>
+        {organizations.length > 1 && !preferredOrganizationId ? <label className="student-form"><span>Organization</span>
           <select value={organizationId} onChange={(event) => {
             setSelectedOrganizationId(event.target.value);
             setStatus(null);

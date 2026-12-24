@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ContactRowsEditor } from "@/components/ContactRowsEditor";
@@ -19,6 +19,18 @@ import {
   fetchSchoolTeachers,
   fetchSchools
 } from "@/lib/data";
+import {
+  NAME_ASSIST_FIELDS,
+  NAME_ASSIST_LIMITS,
+  applyTranscriptionResult,
+  autoSourceFor,
+  convertContactName,
+  createAutoRequest,
+  isAutoRequestCurrent,
+  nameAssistErrorMessage,
+  pickRecorderMimeType,
+  transcribeContactName
+} from "@/lib/contact-name-assist";
 import { formatStudentAge } from "@/lib/format";
 import { canManageTrialLessons } from "@/lib/roles";
 import { createInitialParticipant, trialLessonStatuses } from "@/lib/trial-lessons";
@@ -273,28 +285,7 @@ export default function NewTrialLessonPage() {
           <SurfaceHeader>
             <h2>Contact Person</h2>
           </SurfaceHeader>
-          <div className="form-grid">
-            <label>
-              Japanese name
-              <input
-                onChange={(event) => updateField("contactJapaneseName", event.target.value)}
-                required
-                value={form.contactJapaneseName}
-              />
-            </label>
-            <label>
-              Furigana
-              <input onChange={(event) => updateField("contactFurigana", event.target.value)} value={form.contactFurigana} />
-            </label>
-            <label>
-              Alphabet name
-              <input
-                autoComplete="name"
-                onChange={(event) => updateField("contactAlphabetName", event.target.value)}
-                value={form.contactAlphabetName}
-              />
-            </label>
-          </div>
+          <ContactNameFields form={form} onFieldChange={updateField} />
         </DataSurface>
 
         <DataSurface>
@@ -528,6 +519,307 @@ export default function NewTrialLessonPage() {
         </div>
       </form>
     </>
+  );
+}
+
+function MicIcon() {
+  return (
+    <svg aria-hidden="true" className="action-icon" fill="none" focusable="false" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24">
+      <rect height="12" rx="3" width="6" x="9" y="2" />
+      <path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8" />
+    </svg>
+  );
+}
+
+function StopIcon() {
+  return (
+    <svg aria-hidden="true" className="action-icon" fill="none" focusable="false" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24">
+      <rect fill="currentColor" height="12" rx="2" width="12" x="6" y="6" />
+    </svg>
+  );
+}
+
+function micErrorMessage(error) {
+  if (error?.name === "NotAllowedError" || error?.name === "SecurityError") {
+    return "Microphone access was blocked. Allow it in your browser settings, then try again.";
+  }
+  if (error?.name === "NotFoundError" || error?.name === "OverconstrainedError") {
+    return "No microphone was found. Connect one, or type the name.";
+  }
+  return "The microphone could not be started. Try again, or type the name.";
+}
+
+// Voice input for Japanese name and Auto buttons for Furigana / Alphabet name.
+// Nothing here submits the form or saves: results only fill one field, which stays editable.
+function ContactNameFields({ form, onFieldChange }) {
+  const formRef = useRef(form);
+  const mountedRef = useRef(true);
+  const recorderRef = useRef(null);
+  const streamRef = useRef(null);
+  const chunksRef = useRef([]);
+  const timerRef = useRef(null);
+  const discardRef = useRef(false);
+  const [micState, setMicState] = useState("idle");
+  const [busy, setBusy] = useState({ furigana: false, alphabet: false });
+  const [messages, setMessages] = useState({ japanese: "", furigana: "", alphabet: "" });
+  const [readingHints, setReadingHints] = useState({ furigana: false, alphabet: false });
+
+  useEffect(() => {
+    formRef.current = form;
+  }, [form]);
+
+  const releaseMicrophone = useCallback(() => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    for (const track of streamRef.current?.getTracks?.() || []) track.stop();
+    streamRef.current = null;
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      discardRef.current = true;
+      const recorder = recorderRef.current;
+      if (recorder && recorder.state !== "inactive") {
+        try {
+          recorder.stop();
+        } catch {
+          // Already stopped.
+        }
+      }
+      recorderRef.current = null;
+      releaseMicrophone();
+    };
+  }, [releaseMicrophone]);
+
+  function setMessage(key, value) {
+    setMessages((current) => ({ ...current, [key]: value }));
+  }
+
+  function handleManualChange(field, key, value) {
+    onFieldChange(field, value);
+    setMessage(key, "");
+    if (key !== "japanese") setReadingHints((current) => ({ ...current, [key]: false }));
+  }
+
+  async function handleRecordingStopped(japaneseNameAtStart) {
+    const recorder = recorderRef.current;
+    recorderRef.current = null;
+    releaseMicrophone();
+    if (discardRef.current || !mountedRef.current) return;
+
+    const audio = new Blob(chunksRef.current, { type: recorder?.mimeType || chunksRef.current[0]?.type || "" });
+    chunksRef.current = [];
+    if (!audio.size) {
+      setMicState("idle");
+      setMessage("japanese", nameAssistErrorMessage("empty_audio"));
+      return;
+    }
+
+    setMicState("processing");
+    const supabase = getSupabaseBrowserClient();
+    const result = supabase
+      ? await transcribeContactName(supabase, audio)
+      : { ok: false, message: nameAssistErrorMessage("not_authorized") };
+    if (!mountedRef.current) return;
+    setMicState("idle");
+    if (!result.ok) {
+      setMessage("japanese", result.message);
+      return;
+    }
+    if (!applyTranscriptionResult(formRef.current, japaneseNameAtStart, result.text)) return;
+    onFieldChange(NAME_ASSIST_FIELDS.japanese, result.text);
+  }
+
+  async function startRecording() {
+    setMessage("japanese", "");
+    if (typeof window === "undefined" || !navigator.mediaDevices?.getUserMedia || typeof window.MediaRecorder === "undefined") {
+      setMessage("japanese", "Voice input is not supported in this browser. Type the name instead.");
+      return;
+    }
+
+    setMicState("requesting");
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (error) {
+      if (mountedRef.current) {
+        setMicState("idle");
+        setMessage("japanese", micErrorMessage(error));
+      }
+      return;
+    }
+    if (!mountedRef.current) {
+      for (const track of stream.getTracks()) track.stop();
+      return;
+    }
+
+    streamRef.current = stream;
+    chunksRef.current = [];
+    discardRef.current = false;
+    let recorder;
+    try {
+      const mimeType = pickRecorderMimeType((type) => window.MediaRecorder.isTypeSupported(type));
+      recorder = new window.MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+    } catch (error) {
+      releaseMicrophone();
+      setMicState("idle");
+      setMessage("japanese", micErrorMessage(error));
+      return;
+    }
+
+    recorder.addEventListener("dataavailable", (event) => {
+      if (event.data?.size) chunksRef.current.push(event.data);
+    });
+    recorder.addEventListener("stop", () => handleRecordingStopped(formRef.current[NAME_ASSIST_FIELDS.japanese] ?? ""));
+    recorderRef.current = recorder;
+    recorder.start();
+    setMicState("recording");
+    timerRef.current = setTimeout(stopRecording, NAME_ASSIST_LIMITS.maxRecordingMs);
+  }
+
+  function stopRecording() {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    const recorder = recorderRef.current;
+    if (recorder && recorder.state !== "inactive") {
+      setMicState("processing");
+      recorder.stop();
+    }
+  }
+
+  function handleMicClick() {
+    if (micState === "recording") stopRecording();
+    else if (micState === "idle") startRecording();
+  }
+
+  async function handleAuto(target) {
+    const request = createAutoRequest(target, formRef.current);
+    if (!request.sourceValue) return;
+    setBusy((current) => ({ ...current, [target]: true }));
+    setMessage(target, "");
+    setReadingHints((current) => ({ ...current, [target]: false }));
+
+    const supabase = getSupabaseBrowserClient();
+    const result = supabase
+      ? await convertContactName(supabase, { target, source: request.sourceValue })
+      : { ok: false, message: nameAssistErrorMessage("not_authorized") };
+    if (!mountedRef.current) return;
+    setBusy((current) => ({ ...current, [target]: false }));
+
+    // Ignore the answer if the source or the target changed while it was pending.
+    if (!isAutoRequestCurrent(formRef.current, request)) return;
+    if (!result.ok) {
+      setMessage(target, result.message);
+      return;
+    }
+    onFieldChange(request.targetField, result.value);
+    setReadingHints((current) => ({ ...current, [target]: request.fromKanji }));
+  }
+
+  const recording = micState === "recording";
+  const micBusy = micState === "requesting" || micState === "processing";
+  const micStatus = micState === "requesting"
+    ? "Waiting for microphone access..."
+    : recording
+      ? "Recording... Select the stop button when done (15 seconds max)."
+      : micState === "processing"
+        ? "Transcribing..."
+        : "";
+  const furiganaSource = autoSourceFor("furigana", form).value;
+  const alphabetSource = autoSourceFor("alphabet", form).value;
+
+  return (
+    <div className="form-grid">
+      <div className="name-assist-field">
+        <label htmlFor="contact-japanese-name">Japanese name</label>
+        <div className="name-assist-row">
+          <input
+            aria-describedby={`contact-japanese-name-status${messages.japanese ? " contact-japanese-name-message" : ""}`}
+            id="contact-japanese-name"
+            onChange={(event) => handleManualChange(NAME_ASSIST_FIELDS.japanese, "japanese", event.target.value)}
+            required
+            value={form.contactJapaneseName}
+          />
+          <button
+            aria-busy={micBusy}
+            aria-label={recording ? "Stop recording and transcribe Japanese name" : "Start voice input for Japanese name"}
+            className={`secondary-button name-assist-mic${recording ? " is-recording" : ""}`}
+            disabled={micBusy}
+            onClick={handleMicClick}
+            title={recording ? "Stop recording" : "Voice input"}
+            type="button"
+          >
+            {micBusy ? <span aria-hidden="true" className="name-assist-spinner" /> : recording ? <StopIcon /> : <MicIcon />}
+          </button>
+        </div>
+        <p aria-live="polite" className="name-assist-status" id="contact-japanese-name-status">{micStatus}</p>
+        {messages.japanese ? <p className="form-error" id="contact-japanese-name-message" role="alert">{messages.japanese}</p> : null}
+      </div>
+
+      <AutoNameField
+        busy={busy.furigana}
+        hint={readingHints.furigana}
+        id="contact-furigana"
+        label="Furigana"
+        message={messages.furigana}
+        onAuto={() => handleAuto("furigana")}
+        onChange={(value) => handleManualChange(NAME_ASSIST_FIELDS.furigana, "furigana", value)}
+        sourceDescription="Japanese name"
+        sourceEmpty={!furiganaSource}
+        value={form.contactFurigana}
+      />
+
+      <AutoNameField
+        autoComplete="name"
+        busy={busy.alphabet}
+        hint={readingHints.alphabet}
+        id="contact-alphabet-name"
+        label="Alphabet name"
+        message={messages.alphabet}
+        onAuto={() => handleAuto("alphabet")}
+        onChange={(value) => handleManualChange(NAME_ASSIST_FIELDS.alphabet, "alphabet", value)}
+        sourceDescription="Furigana, or Japanese name"
+        sourceEmpty={!alphabetSource}
+        value={form.contactAlphabetName}
+      />
+    </div>
+  );
+}
+
+function AutoNameField({ autoComplete, busy, hint, id, label, message, onAuto, onChange, sourceDescription, sourceEmpty, value }) {
+  return (
+    <div className="name-assist-field">
+      <label htmlFor={id}>{label}</label>
+      <div className="name-assist-row">
+        <input
+          aria-describedby={[hint ? `${id}-hint` : "", message ? `${id}-message` : ""].filter(Boolean).join(" ") || undefined}
+          autoComplete={autoComplete}
+          id={id}
+          onChange={(event) => onChange(event.target.value)}
+          value={value}
+        />
+        <button
+          aria-busy={busy}
+          aria-label={`Auto: fill ${label} from ${sourceDescription}`}
+          className="secondary-button name-assist-auto"
+          disabled={busy || sourceEmpty}
+          onClick={onAuto}
+          title={`Fill ${label} from ${sourceDescription}`}
+          type="button"
+        >
+          {busy ? <span aria-hidden="true" className="name-assist-spinner" /> : null}
+          Auto
+        </button>
+      </div>
+      {hint ? <p className="name-assist-status" id={`${id}-hint`}>Please check the reading</p> : null}
+      {message ? <p className="form-error" id={`${id}-message`} role="alert">{message}</p> : null}
+    </div>
   );
 }
 

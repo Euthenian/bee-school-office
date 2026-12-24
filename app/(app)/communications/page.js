@@ -15,7 +15,7 @@ import { useAuth } from "@/components/AuthProvider";
 import { fetchCommunications } from "@/lib/data";
 import { getEmailHistoryPreview } from "@/lib/communication-history";
 import { formatDateTime, humanize } from "@/lib/format";
-import { canManageBilling, canManageCommunications } from "@/lib/roles";
+import { canManageBilling, canManageCommunications, canViewAutomations } from "@/lib/roles";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
 
 export default function CommunicationsPage() {
@@ -34,6 +34,7 @@ function CommunicationsContent() {
   const trialLessonId = searchParams.get("trialLessonId") || "";
   const mayCommunicate = canManageCommunications(profile);
   const mayEditTemplates = canManageBilling(profile);
+  const mayViewAutomations = canViewAutomations(profile);
   const [state, setState] = useState({ communications: [], error: "", loading: true });
   const [composerOpen, setComposerOpen] = useState(false);
   const [activeTab, setActiveTab] = useState("templates");
@@ -100,6 +101,9 @@ function CommunicationsContent() {
         description="Send emails to students and manage reusable email templates for your school."
         actions={
           <div className="communication-page-actions">
+            {mayViewAutomations ? <Link className="secondary-button button-with-icon" href="/automations/">
+              <ActionIcon name="calendar-clock" /> Automations
+            </Link> : null}
             {studentId ? (
               <Link className="secondary-button" href={`/students/profile/?id=${studentId}`}>
                 Back to student

@@ -16,3 +16,11 @@ verify_jwt = false
 
 [functions.coach-brief-sessions]
 verify_jwt = false
+
+# Contact name assistance (Add Trial Lesson): each function verifies the Bee user JWT
+# and trial-lesson management role itself, like the Coach Brief functions above.
+[functions.contact-name-transcribe]
+verify_jwt = false
+
+[functions.contact-name-convert]
+verify_jwt = false

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { fetchTrialLessonDetails, fetchTrialLessons } from "../lib/data.js";
+import { fetchTrialLessonDetails, fetchTrialLessons, updateTrialLessonDetails } from "../lib/data.js";
 import {
   buildTrialLessonColumnFilterOptions,
   defaultTrialLessonColumnFilters,
@@ -293,7 +293,7 @@ test("trial lesson column filters layer on fetched rows and leave actions unfilt
   assert.doesNotMatch(trialLessonsPage, /label="Actions"[\s\S]*ColumnFilterHeader/);
 });
 
-test("both trial lesson detail controls open the same read-only dialog", () => {
+test("both trial lesson detail controls open the same dialog", () => {
   assert.match(trialLessonsPage, /className="trial-lesson-name-button" onClick=\{\(\) => onViewDetails\(trialLesson\)\}/);
   assert.match(trialLessonsPage, /<strong>\{rowNames\.primary\}<\/strong>/);
   assert.match(trialLessonsPage, /rowNames\.secondary \? <span>\{rowNames\.secondary\}<\/span> : null/);
@@ -301,6 +301,61 @@ test("both trial lesson detail controls open the same read-only dialog", () => {
   assert.match(trialLessonsPage, /aria-modal="true" className="communication-modal trial-lesson-details-modal"/);
   assert.match(trialLessonsPage, /customer_request/);
   assert.match(trialLessonsPage, /internal_notes/);
+});
+
+test("trial lesson edits only notes and follow-up fields on the same school-scoped booking", async () => {
+  const calls = { filters: [] };
+  const supabase = {
+    from(table) {
+      assert.equal(table, "trial_lessons");
+      return {
+        update(patch) { calls.patch = patch; return this; },
+        eq(column, value) { calls.filters.push([column, value]); return this; },
+        select(columns) { calls.columns = columns; return this; },
+        maybeSingle() { return Promise.resolve({ data: { id: "trial-1" }, error: null }); }
+      };
+    }
+  };
+  const result = await updateTrialLessonDetails(supabase, {
+    trialLessonId: "trial-1",
+    schoolId: "school-1",
+    updatedAt: "2026-11-08T00:00:00Z",
+    customerRequest: "Original request",
+    internalNotes: "Booking note",
+    trialFeedback: "Enjoyed the lesson",
+    followUpNotes: "Call the parent",
+    manualFollowUpDate: "2026-11-12",
+    status: "joined",
+    trialDate: "2026-11-13"
+  });
+
+  assert.equal(result.error, null);
+  assert.deepEqual(calls.filters, [
+    ["id", "trial-1"],
+    ["school_id", "school-1"],
+    ["updated_at", "2026-11-08T00:00:00Z"]
+  ]);
+  assert.equal(calls.columns, "id");
+  assert.deepEqual(calls.patch, {
+    customer_request: "Original request",
+    internal_notes: "Booking note",
+    trial_feedback: "Enjoyed the lesson",
+    follow_up_notes: "Call the parent",
+    manual_follow_up_date: "2026-11-12"
+  });
+});
+
+test("trial lesson edit refuses a stale or inaccessible booking", async () => {
+  const query = {
+    update() { return this; },
+    eq() { return this; },
+    select() { return this; },
+    maybeSingle() { return Promise.resolve({ data: null, error: null }); }
+  };
+  const result = await updateTrialLessonDetails({ from: () => query }, {
+    trialLessonId: "trial-1", schoolId: "school-1", updatedAt: "old"
+  });
+  assert.match(result.error.message, /changed since it was opened/);
 });
 
 test("trial lesson details fetch the selected stored booking and linked package", async () => {

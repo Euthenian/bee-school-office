@@ -40,6 +40,7 @@ const navigationIcons = {
   "/questions/": "help",
   "/trial-lessons/": "calendar",
   "/schools/": "school",
+  "/school-calendar/": "calendar",
   "/staff/": "users",
   "/teachers/": "users",
   "/classes/": "book",

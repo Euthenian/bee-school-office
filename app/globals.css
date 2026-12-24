@@ -3828,12 +3828,28 @@ dd {
 .school-calendar-year-control button { min-width: 42px; padding: 0; }
 .school-calendar-year-control select { min-width: 95px; }
 .school-calendar-school-note { color: var(--muted); font-size: .82rem; margin: 0 0 11px auto; }
+.school-calendar-weekly { padding: 20px; }
+.school-calendar-weekly .school-calendar-section-heading { margin-bottom: 14px; }
+.school-calendar-weekly .school-calendar-section-heading h2 { font-size: 1.13rem; margin: 0 0 5px; }
+.school-calendar-weekly .school-calendar-section-heading p { max-width: 720px; }
+.school-calendar-weekday-options { display: grid; gap: 9px; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.school-calendar-weekday-options label { align-items: center; background: #fff; border: 1px solid var(--input-border); border-radius: 9px; color: var(--text); cursor: pointer; display: flex; font-size: .83rem; font-weight: 700; gap: 7px; min-height: 42px; padding: 8px 10px; }
+.school-calendar-weekday-options label.is-checked { background: #e2f4ef; border-color: #72b4a4; color: #155a4a; }
+.school-calendar-weekday-options input { accent-color: #187561; height: 16px; margin: 0; width: 16px; }
+.school-calendar-weekday-options label:focus-within { outline: 3px solid var(--brand-focus); outline-offset: 1px; }
+.school-calendar-unsaved { align-self: center; color: var(--muted); font-size: .8rem; }
 .school-calendar-legend { align-items: center; display: flex; flex-wrap: wrap; gap: 10px 22px; }
 .school-calendar-legend span { align-items: center; color: var(--muted-on-tint); display: inline-flex; font-size: .8rem; font-weight: 650; gap: 7px; }
 .school-calendar-key { border: 1px solid; border-radius: 5px; display: inline-block; height: 14px; width: 14px; }
 .school-calendar-key.scope-all, .school-calendar-day.scope-all, .school-calendar-scope-pill.scope-all { background: #fce9e6; border-color: #dfaaa1; color: #8c3029; }
 .school-calendar-key.scope-group, .school-calendar-day.scope-group, .school-calendar-scope-pill.scope-group { background: #e6f1fa; border-color: #a9c9df; color: #235e83; }
 .school-calendar-key.scope-private, .school-calendar-day.scope-private, .school-calendar-scope-pill.scope-private { background: #f0eafa; border-color: #c5b0e4; color: #694494; }
+.school-calendar-key.is-regular, .school-calendar-day.is-regular { background: repeating-linear-gradient(135deg, #e2f4ef 0, #e2f4ef 6px, #d0ebe3 6px, #d0ebe3 10px); border-color: #72b4a4; color: #155a4a; }
+.school-calendar-day.is-regular.has-exceptional { position: relative; }
+.school-calendar-day.is-regular.has-exceptional::after { background: var(--exception-color); border: 1px solid #fff; border-radius: 50%; content: ""; height: 7px; position: absolute; right: 2px; top: 2px; width: 7px; }
+.school-calendar-day.is-regular.has-exceptional.scope-all { --exception-color: #b8554b; }
+.school-calendar-day.is-regular.has-exceptional.scope-group { --exception-color: #337aa5; }
+.school-calendar-day.is-regular.has-exceptional.scope-private { --exception-color: #8a61b4; }
 .school-calendar-key.is-selected, .school-calendar-day.is-selected { background: #fff0bf; border-color: #c99820; color: #60470e; }
 .school-calendar-year, .school-calendar-list, .school-calendar-entry { padding: 20px; }
 .school-calendar-section-heading { align-items: start; display: flex; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
@@ -3869,6 +3885,7 @@ dd {
 
 @media (max-width: 1200px) {
   .school-calendar-months { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .school-calendar-weekday-options { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 
 @media (max-width: 760px) {
@@ -3879,10 +3896,11 @@ dd {
   .school-calendar-list-row { grid-template-columns: minmax(0, 1fr) auto; }
   .school-calendar-reason { grid-column: 1 / -1; grid-row: 2; }
   .school-calendar-row-actions { grid-column: 1 / -1; }
+  .school-calendar-weekday-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 420px) {
-  .school-calendar-year, .school-calendar-list, .school-calendar-entry { padding: 16px; }
+  .school-calendar-year, .school-calendar-list, .school-calendar-entry, .school-calendar-weekly { padding: 16px; }
   .school-calendar-month { padding: 11px; }
   .school-calendar-day, .school-calendar-blank { min-height: 32px; }
   .school-calendar-section-heading { align-items: start; flex-direction: column; }

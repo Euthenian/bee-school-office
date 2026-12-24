@@ -2,15 +2,18 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
-  addSchoolClosures, calendarDate, defaultSchoolCalendarYear, deleteSchoolClosure, fetchSchoolClosures,
+  addSchoolClosures, calendarDate, calendarIsoWeekday, defaultSchoolCalendarYear,
+  deleteSchoolClosure, fetchSchoolClosures, fetchSchoolWeeklyClosures,
   isCalendarDate, japanCalendarYear, monthCells, normalizeClosureDates,
-  readSchoolCalendarPreferences, toggleClosureDate, updateSchoolClosure,
+  normalizeRegularWeekdays, readSchoolCalendarPreferences, regularWeekdays,
+  saveSchoolWeeklyClosures, schoolCalendarDay, toggleClosureDate, updateSchoolClosure,
   schoolCalendarMaxYear, schoolCalendarMinYear, schoolCalendarYearOptions,
   writeSchoolCalendarPreferences
 } from "../lib/school-calendar.js";
 import { canManageSchoolCalendarSchool, getVisibleNavigation } from "../lib/roles.js";
 
 const migration = readFileSync(new URL("../supabase/migrations/20261223001000_school_calendar_closures.sql", import.meta.url), "utf8");
+const weeklyMigration = readFileSync(new URL("../supabase/migrations/20261224001000_school_weekly_closures.sql", import.meta.url), "utf8");
 const page = readFileSync(new URL("../app/(app)/school-calendar/page.js", import.meta.url), "utf8");
 const css = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
 
@@ -40,6 +43,33 @@ test("multi-date selection toggles, sorts and removes invalid or wrong-year date
   selected = toggleClosureDate(selected, "2027-12-31");
   assert.deepEqual(selected, ["2027-01-01"]);
   assert.deepEqual(normalizeClosureDates(["2027-02-03", "2027-02-03", "2028-01-01", "bad"], 2027), ["2027-02-03"]);
+});
+
+test("weekly rules use ISO weekdays across the supported years without creating dated exceptions", () => {
+  assert.deepEqual(regularWeekdays.map((day) => day.label), [
+    "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"
+  ]);
+  assert.deepEqual(normalizeRegularWeekdays([7, 1, 7, 3, 0, 8, "2", null]), [1, 3, 7]);
+  assert.equal(calendarIsoWeekday("2028-02-29"), 2);
+  assert.equal(calendarIsoWeekday("bad"), null);
+  for (const year of schoolCalendarYearOptions) {
+    const dates = monthCells(year, 1).filter(Boolean);
+    assert.equal(dates.length, 31);
+    assert.equal(dates.filter((date) => schoolCalendarDay(date, [1, 7]).kind === "regular").length,
+      dates.filter((date) => [1, 7].includes(calendarIsoWeekday(date))).length);
+    assert.equal(schoolCalendarDay(`${year}-01-01`, []).kind, "open");
+  }
+});
+
+test("a dated exception on a regular closure stays visible but is never reminder eligible", () => {
+  const exceptional = { id: "closure-1", scope: "private", reason: "Special closure" };
+  assert.deepEqual(schoolCalendarDay("2027-01-03", [7], exceptional), {
+    kind: "regular", exceptionalScope: "private", exceptionalClosure: exceptional,
+    exceptionalReminderEligible: false
+  });
+  assert.equal(schoolCalendarDay("2027-01-04", [7], exceptional).kind, "exceptional");
+  assert.equal(schoolCalendarDay("2027-01-04", [7], exceptional).exceptionalReminderEligible, true);
+  assert.equal(schoolCalendarDay("2027-01-04", [7]).kind, "open");
 });
 
 test("year and school preference survive a page reload", () => {
@@ -101,6 +131,78 @@ test("client CRUD requests keep school and organization filters and preserve dat
   assert.ok(calls.some((call) => call[0] === "delete"));
 });
 
+test("weekly settings fetch and save are scoped to one organization and school", async () => {
+  const calls = [];
+  const builder = {
+    select(...args) { calls.push(["select", ...args]); return this; },
+    eq(...args) { calls.push(["eq", ...args]); return this; },
+    maybeSingle() { calls.push(["maybeSingle"]); return Promise.resolve({ data: null, error: null }); },
+    upsert(...args) { calls.push(["upsert", ...args]); return this; },
+    single() { calls.push(["single"]); return Promise.resolve({ data: { closed_weekdays: [1, 7] }, error: null }); }
+  };
+  const supabase = { from(table) { calls.push(["from", table]); return builder; } };
+  await fetchSchoolWeeklyClosures(supabase, { organizationId: "org-a", schoolId: "school-a" });
+  await saveSchoolWeeklyClosures(supabase, {
+    organizationId: "org-a", schoolId: "school-a", closedWeekdays: [7, 1, 7]
+  });
+  assert.deepEqual(calls.filter((call) => call[0] === "from"), [
+    ["from", "school_weekly_closures"], ["from", "school_weekly_closures"]
+  ]);
+  assert.ok(calls.some((call) => call[0] === "eq" && call[1] === "organization_id" && call[2] === "org-a"));
+  assert.ok(calls.some((call) => call[0] === "eq" && call[1] === "school_id" && call[2] === "school-a"));
+  assert.deepEqual(calls.find((call) => call[0] === "upsert"), ["upsert", {
+    organization_id: "org-a", school_id: "school-a", closed_weekdays: [1, 7]
+  }, { onConflict: "school_id" }]);
+});
+
+test("weekly migration isolates schools, validates weekdays, and leaves exceptional closures alone", () => {
+  assert.match(weeklyMigration, /create table public\.school_weekly_closures/);
+  assert.match(weeklyMigration, /school_id uuid primary key/);
+  assert.match(weeklyMigration, /foreign key \(school_id, organization_id\)/);
+  assert.match(weeklyMigration, /closed_weekdays integer\[\] not null default '\{\}'::integer\[\]/);
+  assert.match(weeklyMigration, /array\[1, 2, 3, 4, 5, 6, 7\]/);
+  assert.match(weeklyMigration, /enable row level security/);
+  for (const operation of ["select", "insert", "update", "delete"]) {
+    assert.match(weeklyMigration, new RegExp(`create policy school_weekly_closures_${operation}_management`));
+  }
+  assert.match(weeklyMigration, /public\.can_manage_school\(school_id\)/);
+  assert.doesNotMatch(weeklyMigration, /insert into public\.school_closures|alter table public\.school_closures/i);
+});
+
+test("local HTTP Supabase access is limited to development; production requires HTTPS", async () => {
+  const originalUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const originalKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const originalMode = process.env.NODE_ENV;
+  try {
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "test-public-key";
+    process.env.NEXT_PUBLIC_SUPABASE_URL = "http://127.0.0.1:54321";
+    process.env.NODE_ENV = "development";
+    const local = await import(`../lib/supabase.js?weekly-local-${Date.now()}`);
+    assert.equal(local.isSupabaseConfigured(), true);
+    process.env.NODE_ENV = "production";
+    assert.equal(local.isSupabaseConfigured(), false);
+    process.env.NODE_ENV = "test";
+    assert.equal(local.isSupabaseConfigured(), false);
+
+    process.env.NEXT_PUBLIC_SUPABASE_URL = "http://example.com";
+    process.env.NODE_ENV = "development";
+    const remoteHttp = await import(`../lib/supabase.js?weekly-remote-${Date.now()}`);
+    assert.equal(remoteHttp.isSupabaseConfigured(), false);
+
+    process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
+    process.env.NODE_ENV = "production";
+    const https = await import(`../lib/supabase.js?weekly-https-${Date.now()}`);
+    assert.equal(https.isSupabaseConfigured(), true);
+  } finally {
+    if (originalUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    else process.env.NEXT_PUBLIC_SUPABASE_URL = originalUrl;
+    if (originalKey === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    else process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = originalKey;
+    if (originalMode === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = originalMode;
+  }
+});
+
 test("migration enforces school isolation, one closure per date, and permission-checked CRUD", () => {
   assert.match(migration, /closure_date date not null/);
   assert.match(migration, /scope in \('all', 'group', 'private'\)/);
@@ -124,4 +226,10 @@ test("page includes annual calendar, bulk and single entry, edit, delete, and mo
   assert.match(page, /Delete the closure/);
   assert.match(css, /\.school-calendar-months \{ grid-template-columns: repeat\(2/);
   assert.match(css, /\.school-calendar-months, \.school-calendar-entry-grid \{ grid-template-columns: 1fr/);
+  assert.match(page, /Regular Weekly Closures/);
+  assert.match(page, /regularWeekdays\.map/);
+  assert.match(page, /saveSchoolWeeklyClosures/);
+  assert.match(page, /schoolCalendarDay\(date, weeklyState\.days, closure\)/);
+  assert.match(css, /\.school-calendar-day\.is-regular/);
+  assert.match(css, /\.school-calendar-weekday-options \{ grid-template-columns: repeat\(2/);
 });

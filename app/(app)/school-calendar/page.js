@@ -9,8 +9,10 @@ import { fetchSchools } from "@/lib/data";
 import { canManageClasses, canManageSchoolCalendarSchool } from "@/lib/roles";
 import {
   addSchoolClosures, calendarDate, closureScopes, deleteSchoolClosure,
-  defaultSchoolCalendarYear, fetchSchoolClosures, isCalendarDate, monthCells, monthLabels,
-  normalizeClosureDates, readSchoolCalendarPreferences, toggleClosureDate,
+  defaultSchoolCalendarYear, fetchSchoolClosures, fetchSchoolWeeklyClosures,
+  isCalendarDate, monthCells, monthLabels, normalizeClosureDates, normalizeRegularWeekdays,
+  readSchoolCalendarPreferences, regularWeekdays, saveSchoolWeeklyClosures, schoolCalendarDay,
+  toggleClosureDate,
   schoolCalendarMaxYear, schoolCalendarMinYear, schoolCalendarYearOptions,
   updateSchoolClosure, weekDayLabels, writeSchoolCalendarPreferences
 } from "@/lib/school-calendar";
@@ -40,6 +42,9 @@ export default function SchoolCalendarPage() {
   const [year, setYear] = useState(defaultSchoolCalendarYear);
   const [preferencesLoaded, setPreferencesLoaded] = useState(false);
   const [closuresState, setClosuresState] = useState({ loading: false, error: "", rows: [] });
+  const [weeklyState, setWeeklyState] = useState({ schoolId: "", loading: true, error: "", days: [] });
+  const [weeklyDraft, setWeeklyDraft] = useState([]);
+  const [weeklyBusy, setWeeklyBusy] = useState(false);
   const [reload, setReload] = useState(0);
   const [selectedDates, setSelectedDates] = useState([]);
   const [bulkForm, setBulkForm] = useState(initialForm);
@@ -95,6 +100,24 @@ export default function SchoolCalendarPage() {
     let active = true;
     const supabase = getSupabaseBrowserClient();
     queueMicrotask(() => {
+      if (active) setWeeklyState({ schoolId: school.id, loading: true, error: "", days: [] });
+    });
+    fetchSchoolWeeklyClosures(supabase, {
+      organizationId: school.organization_id, schoolId: school.id
+    }).then(({ data, error }) => {
+      if (!active) return;
+      const days = normalizeRegularWeekdays(data?.closed_weekdays);
+      setWeeklyState({ schoolId: school.id, loading: false, error: error?.message || "", days });
+      setWeeklyDraft(days);
+    });
+    return () => { active = false; };
+  }, [session, school]);
+
+  useEffect(() => {
+    if (!session || !school) return;
+    let active = true;
+    const supabase = getSupabaseBrowserClient();
+    queueMicrotask(() => {
       if (active) setClosuresState({ loading: true, error: "", rows: [] });
     });
     fetchSchoolClosures(supabase, {
@@ -106,10 +129,37 @@ export default function SchoolCalendarPage() {
   }, [session, school, year, reload]);
 
   const closuresByDate = useMemo(() => new Map(closuresState.rows.map((row) => [row.closure_date, row])), [closuresState.rows]);
+  const weeklyReady = Boolean(school && weeklyState.schoolId === school.id && !weeklyState.loading && !weeklyState.error);
+  const weeklyDirty = weeklyReady && weeklyDraft.join(",") !== weeklyState.days.join(",");
+
+  function toggleWeekday(day) {
+    setWeeklyDraft((current) => normalizeRegularWeekdays(
+      current.includes(day) ? current.filter((item) => item !== day) : [...current, day]
+    ));
+  }
+
+  async function saveWeeklyDays(event) {
+    event.preventDefault();
+    if (!school || !weeklyReady || !weeklyDirty || weeklyBusy) return;
+    setWeeklyBusy(true);
+    setActionError("");
+    setNotice("");
+    const { data, error } = await saveSchoolWeeklyClosures(getSupabaseBrowserClient(), {
+      organizationId: school.organization_id, schoolId: school.id, closedWeekdays: weeklyDraft
+    });
+    setWeeklyBusy(false);
+    if (error) { setActionError(errorMessage(error)); return; }
+    const days = normalizeRegularWeekdays(data.closed_weekdays);
+    setWeeklyState({ schoolId: school.id, loading: false, error: "", days });
+    setWeeklyDraft(days);
+    setNotice("Regular weekly closures saved.");
+  }
 
   function changeSchool(id) {
     setSelectedSchoolId(id);
     setClosuresState({ loading: true, error: "", rows: [] });
+    setWeeklyState({ schoolId: id, loading: true, error: "", days: [] });
+    setWeeklyDraft([]);
     setSelectedDates([]);
     setEditing(null);
     setNotice("");
@@ -202,11 +252,11 @@ export default function SchoolCalendarPage() {
 
   return <div className="school-calendar-page">
     <PageHeader eyebrow="School management" title="School Calendar"
-      description="Record the official closure dates for each school. Dates are stored as Japan calendar dates." />
+      description="Manage regular weekly closures and exceptional closure dates for each school. Dates use the Japan calendar." />
 
     <DataSurface className="school-calendar-toolbar" aria-label="Calendar controls">
       <label><span>School</span><select aria-label="School" value={selectedSchoolId}
-        onChange={(event) => changeSchool(event.target.value)} disabled={schoolsState.loading || !schoolsState.rows.length}>
+        onChange={(event) => changeSchool(event.target.value)} disabled={schoolsState.loading || !schoolsState.rows.length || weeklyBusy}>
         {schoolsState.rows.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
       </select></label>
       <div className="school-calendar-year-control">
@@ -222,23 +272,42 @@ export default function SchoolCalendarPage() {
       <p className="school-calendar-school-note">{school?.organizations?.name || ""}{school ? " · Japan local dates" : ""}</p>
     </DataSurface>
 
-    {schoolsState.error || closuresState.error || actionError ?
-      <p className="inline-alert" role="alert">{schoolsState.error || closuresState.error || actionError}</p> : null}
+    {schoolsState.error || closuresState.error || weeklyState.error || actionError ?
+      <p className="inline-alert" role="alert">{schoolsState.error || closuresState.error ||
+        (weeklyState.error ? `Weekly closure settings could not load: ${weeklyState.error}` : "") || actionError}</p> : null}
     {notice ? <p className="inline-success" role="status">{notice}</p> : null}
     {!schoolsState.loading && !schoolsState.rows.length ?
       <EmptyState title="No schools available" description="Ask an administrator for access to a school before adding closure dates." /> : null}
 
     {school ? <>
+      <DataSurface className="school-calendar-weekly" aria-label="Regular Weekly Closures">
+        <div className="school-calendar-section-heading">
+          <div><h2>Regular Weekly Closures</h2><p>Choose the days when {school.name} is normally closed. The rule applies every year and does not create dated exceptions.</p></div>
+        </div>
+        {!weeklyReady ? <p className="school-calendar-empty">{weeklyState.error ? "Weekly settings are unavailable." : "Loading weekly closure settings..."}</p> :
+          <form onSubmit={saveWeeklyDays}>
+            <div className="school-calendar-weekday-options" role="group" aria-label="Closed weekdays">
+              {regularWeekdays.map((day) => <label key={day.value} className={weeklyDraft.includes(day.value) ? "is-checked" : ""}>
+                <input type="checkbox" checked={weeklyDraft.includes(day.value)} disabled={weeklyBusy}
+                  onChange={() => toggleWeekday(day.value)} />{day.label}
+              </label>)}
+            </div>
+            <div className="school-calendar-actions"><button type="submit" className="primary-button" disabled={!weeklyDirty || weeklyBusy}>Save weekly closures</button>
+              {weeklyDirty ? <span className="school-calendar-unsaved">Unsaved changes</span> : null}</div>
+          </form>}
+      </DataSurface>
       <div className="school-calendar-legend" aria-label="Closure scope colors">
+        <span><i className="school-calendar-key is-regular" />Regular weekly closure</span>
         {closureScopes.map((scope) => <span key={scope.value}><i className={`school-calendar-key scope-${scope.value}`} />{scope.label}</span>)}
         <span><i className="school-calendar-key is-selected" />Selected for bulk entry</span>
+        <span className="school-calendar-legend-note">A dot marks an exceptional closure on a regular closure day.</span>
       </div>
       <DataSurface className="school-calendar-year" aria-label={`${year} annual school calendar`}>
         <div className="school-calendar-section-heading">
-          <div><h2>{year} at a glance</h2><p>Select open dates to add several closures at once. Select a colored date to edit it.</p></div>
+          <div><h2>{year} at a glance</h2><p>Select dates to add several exceptional closures at once. Select an exceptional closure to edit it.</p></div>
           <strong>{closuresState.rows.length} {closuresState.rows.length === 1 ? "closure" : "closures"}</strong>
         </div>
-        {closuresState.loading ? <div className="table-placeholder">Loading closure dates...</div> :
+        {closuresState.loading || !weeklyReady ? <div className="table-placeholder">Loading school calendar...</div> :
           <div className="school-calendar-months">
             {monthLabels.map((label, index) => <section className="school-calendar-month" key={label} aria-label={`${label} ${year}`}>
               <h3>{label} <span>{String(index + 1).padStart(2, "0")}</span></h3>
@@ -246,10 +315,11 @@ export default function SchoolCalendarPage() {
                 {weekDayLabels.map((day) => <span className="school-calendar-weekday" key={day}>{day}</span>)}
                 {monthCells(year, index + 1).map((date, cell) => date ? (() => {
                   const closure = closuresByDate.get(date);
+                  const day = schoolCalendarDay(date, weeklyState.days, closure);
                   const selected = selectedDates.includes(date);
                   return <button key={date} type="button"
-                    className={`school-calendar-day${closure ? ` scope-${closure.scope}` : ""}${selected ? " is-selected" : ""}`}
-                    aria-label={`${date}${closure ? `, ${scopeLabel(closure.scope)} closure, edit` : selected ? ", selected" : ", select"}`}
+                    className={`school-calendar-day${closure ? ` scope-${closure.scope}` : ""}${day.kind === "regular" ? " is-regular" : ""}${day.kind === "regular" && closure ? " has-exceptional" : ""}${selected ? " is-selected" : ""}`}
+                    aria-label={`${date}${day.kind === "regular" ? ", regular weekly closure" : ""}${closure ? `, ${scopeLabel(closure.scope)} exceptional closure, edit` : selected ? ", selected" : ", select"}`}
                     aria-pressed={selected} onClick={() => chooseDate(date)} disabled={busy}>
                     {Number(date.slice(-2))}</button>;
                 })() : <span className="school-calendar-blank" key={`${label}-${cell}`} />)}

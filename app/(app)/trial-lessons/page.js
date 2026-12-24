@@ -41,6 +41,7 @@ import {
   markTrialLessonPhoneFollowUpComplete,
   updateTrialPackageLesson,
   updateTrialPackageStatus,
+  updateTrialLessonDetails,
   updateTrialLessonConversionDetails
 } from "@/lib/data";
 import { formatDate, formatDateTime, formatPersonName } from "@/lib/format";
@@ -948,6 +949,34 @@ export default function TrialLessonsPage() {
     setDetailsState(null);
   }
 
+  async function saveTrialLessonDetails(draft) {
+    const trialLesson = detailsState?.trialLesson;
+    const requestId = detailsRequestRef.current;
+    const supabase = getSupabaseBrowserClient();
+    if (!mayManage || !session || !supabase || !trialLesson) {
+      return { error: new Error("You must be signed in with permission to edit this trial lesson.") };
+    }
+
+    const { error } = await updateTrialLessonDetails(supabase, {
+      trialLessonId: trialLesson.id,
+      schoolId: trialLesson.school_id,
+      updatedAt: trialLesson.updated_at,
+      ...draft
+    });
+    if (error) return { error };
+
+    setRefreshKey((current) => current + 1);
+    const refreshed = await fetchTrialLessonDetails(supabase, trialLesson.id);
+    if (requestId !== detailsRequestRef.current) return { error: null };
+    if (refreshed.error || !refreshed.data) {
+      const message = "Changes were saved, but details could not be refreshed. Close and reopen this trial lesson.";
+      setDetailsState((current) => current ? { ...current, error: message } : current);
+      return { error: new Error(message), saved: true };
+    }
+    setDetailsState({ loading: false, error: "", trialLesson: refreshed.data, linkedPackage: refreshed.linkedPackage });
+    return { error: null };
+  }
+
   return (
     <>
       <PageHeader
@@ -1053,7 +1082,7 @@ export default function TrialLessonsPage() {
       {actionNotice ? <p className="inline-success">{actionNotice}</p> : null}
 
       {detailsState ? (
-        <TrialLessonDetailsDialog details={detailsState} onClose={closeTrialLessonDetails} />
+        <TrialLessonDetailsDialog details={detailsState} mayManage={mayManage} onClose={closeTrialLessonDetails} onSave={saveTrialLessonDetails} />
       ) : null}
 
       {selectedTrialLessonCount > 0 && mayManage ? (
@@ -1903,14 +1932,42 @@ function BulkCommunicationComposer({ defaultMessageType, isSignedIn, onCancel, o
   );
 }
 
-function TrialLessonDetailsDialog({ details, onClose }) {
+function buildTrialLessonDetailsDraft(trialLesson) {
+  return {
+    customerRequest: trialLesson.customer_request || "",
+    internalNotes: trialLesson.internal_notes || "",
+    trialFeedback: trialLesson.trial_feedback || "",
+    followUpNotes: trialLesson.follow_up_notes || "",
+    manualFollowUpDate: trialLesson.manual_follow_up_date || ""
+  };
+}
+
+function TrialLessonDetailsDialog({ details, mayManage, onClose, onSave }) {
   const closeButtonRef = useRef(null);
   const dialogRef = useRef(null);
   const onCloseRef = useRef(onClose);
+  const onEscapeRef = useRef(null);
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const [draft, setDraft] = useState(null);
 
   useEffect(() => {
     onCloseRef.current = onClose;
   }, [onClose]);
+
+  useEffect(() => {
+    onEscapeRef.current = () => {
+      if (saving) return;
+      if (editing) {
+        setEditing(false);
+        setDraft(null);
+        setSaveError("");
+      } else {
+        onCloseRef.current();
+      }
+    };
+  }, [editing, saving]);
 
   useEffect(() => {
     const previousFocus = document.activeElement;
@@ -1919,11 +1976,11 @@ function TrialLessonDetailsDialog({ details, onClose }) {
     function handleKeyDown(event) {
       if (event.key === "Escape") {
         event.preventDefault();
-        onCloseRef.current();
+        onEscapeRef.current?.();
       }
       if (event.key !== "Tab") return;
 
-      const focusable = dialogRef.current?.querySelectorAll('button:not([disabled]), a[href]');
+      const focusable = dialogRef.current?.querySelectorAll('button:not([disabled]), a[href], input:not([disabled]), textarea:not([disabled]), select:not([disabled])');
       if (!focusable?.length) return;
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
@@ -1953,49 +2010,139 @@ function TrialLessonDetailsDialog({ details, onClose }) {
     ? `${formatTrialPackageType(linkedPackage.package_type)} · Lesson ${details.linkedPackage.lesson_number || "Not set"} of ${linkedPackage.total_lessons || "Not set"} · ${formatTrialPackageStatus(linkedPackage.status)}`
     : "Not set";
 
+  function startEdit() {
+    if (!trialLesson || !mayManage) return;
+    setDraft(buildTrialLessonDetailsDraft(trialLesson));
+    setSaveError("");
+    setEditing(true);
+  }
+
+  function cancelEdit() {
+    setEditing(false);
+    setDraft(null);
+    setSaveError("");
+  }
+
+  function updateDraft(field, value) {
+    setDraft((current) => ({ ...current, [field]: value }));
+  }
+
+  async function saveChanges() {
+    if (!draft || saving) return;
+    setSaving(true);
+    setSaveError("");
+    try {
+      const result = await onSave(draft);
+      if (result.error && !result.saved) {
+        setSaveError(result.error.message);
+        return;
+      }
+      cancelEdit();
+    } catch (error) {
+      setSaveError(error?.message || "Could not save trial lesson details.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function editableNote(label, field, value) {
+    return (
+      <div>
+        <dt>{label}</dt>
+        <dd className="preserve-lines">
+          {editing ? (
+            <textarea aria-label={label} onChange={(event) => updateDraft(field, event.target.value)} rows={4} value={draft?.[field] ?? ""} />
+          ) : (value || "Not set")}
+        </dd>
+      </div>
+    );
+  }
+
   return (
     <div className="modal-backdrop" role="presentation">
       <section aria-labelledby="trial-lesson-details-title" aria-modal="true" className="communication-modal trial-lesson-details-modal" ref={dialogRef} role="dialog">
         <header className="communication-modal-header">
           <h2 id="trial-lesson-details-title">Trial Lesson Details</h2>
-          <button className="ghost-button" onClick={onClose} ref={closeButtonRef} type="button">Close</button>
+          <div className="trial-lesson-details-header-actions">
+            {mayManage && trialLesson && !details.loading && !details.error && !editing ? (
+              <button className="info-button button-with-icon" onClick={startEdit} type="button"><ActionIcon name="pencil" /> Edit</button>
+            ) : null}
+            <button className="ghost-button" disabled={saving} onClick={onClose} ref={closeButtonRef} type="button">Close</button>
+          </div>
         </header>
         {details.loading ? <p className="trial-lesson-details-message">Loading details...</p> : null}
         {details.error ? <p className="inline-alert trial-lesson-details-message" role="alert">{details.error}</p> : null}
         {!details.loading && !details.error && trialLesson ? (
-          <dl className="detail-list trial-lesson-details-list">
-            <div><dt>Prospect / contact person</dt><dd>{formatProspectName(prospect)}</dd></div>
-            <div><dt>Prospect furigana</dt><dd>{prospect?.furigana || "Not set"}</dd></div>
-            <div><dt>Contact email</dt><dd>{contacts.filter((contact) => contact.contact_type === "email").map((contact) => contact.value).join(", ") || "Not set"}</dd></div>
-            <div><dt>Contact phone</dt><dd>{contacts.filter((contact) => contact.contact_type === "phone").map((contact) => contact.value).join(", ") || "Not set"}</dd></div>
-            <div><dt>Trial date</dt><dd>{formatDate(trialLesson.trial_date)}</dd></div>
-            <div><dt>Trial time</dt><dd>{formatLessonTime(trialLesson.trial_time)}</dd></div>
-            <div><dt>School</dt><dd>{trialLesson.schools?.name || "Not set"}</dd></div>
-            <div><dt>Assigned teacher</dt><dd>{trialLesson.assigned_teacher?.full_name || trialLesson.assigned_teacher?.email || "Not set"}</dd></div>
-            <div><dt>Age group</dt><dd>{participants.map((participant) => participant.age_group?.label).filter(Boolean).join(", ") || "Not set"}</dd></div>
-            <div><dt>Course / level</dt><dd>{formatTrialLevel(trialLesson)}</dd></div>
-            <div><dt>Lesson type</dt><dd>{formatLessonType(trialLesson.lesson_type)}</dd></div>
-            <div><dt>Booking status</dt><dd>{isConverted ? "Converted" : trialLesson.status ? formatTrialStatus(trialLesson.status) : "Not set"}</dd></div>
-            <div><dt>Inquiry method</dt><dd>{prospect?.inquiry_methods?.label || "Not set"}</dd></div>
-            <div><dt>Acquisition source</dt><dd>{prospect?.acquisition_sources?.label || "Not set"}</dd></div>
-            <div><dt>Customer request</dt><dd className="preserve-lines">{trialLesson.customer_request || "Not set"}</dd></div>
-            <div><dt>Internal notes</dt><dd className="preserve-lines">{trialLesson.internal_notes || "Not set"}</dd></div>
-            <div><dt>Linked trial package</dt><dd>{packageLabel}</dd></div>
-            <div><dt>Participants / students</dt><dd>{participants.length ? (
-              <ul className="trial-lesson-participant-list">
-                {participants.map((participant) => (
-                  <li key={participant.id}>
-                    <strong>{formatParticipantName(participant)}</strong>
-                    {participant.furigana ? <span>Furigana: {participant.furigana}</span> : null}
-                    <span>Age group: {participant.age_group?.label || "Not set"}</span>
-                    <span>Requested course / level: {participant.requested_level?.label || "Not set"}</span>
-                    <span>Date of birth: {formatDate(participant.date_of_birth)}</span>
-                    <span>Age override: {participant.age_override ?? "Not set"}</span>
-                  </li>
-                ))}
-              </ul>
-            ) : "Not set"}</dd></div>
-          </dl>
+          <div className="trial-lesson-details-body">
+            <section aria-labelledby="trial-lesson-general-title">
+              <h3 id="trial-lesson-general-title">General Information</h3>
+              <dl className="detail-list trial-lesson-details-list">
+                <div><dt>Prospect / contact person</dt><dd>{formatProspectName(prospect)}</dd></div>
+                <div><dt>Prospect furigana</dt><dd>{prospect?.furigana || "Not set"}</dd></div>
+                <div><dt>Participants / students</dt><dd>{participants.length ? (
+                  <ul className="trial-lesson-participant-list">
+                    {participants.map((participant) => (
+                      <li key={participant.id}>
+                        <strong>{formatParticipantName(participant)}</strong>
+                        {participant.furigana ? <span>Furigana: {participant.furigana}</span> : null}
+                        <span>Age group: {participant.age_group?.label || "Not set"}</span>
+                        <span>Requested course / level: {participant.requested_level?.label || "Not set"}</span>
+                        <span>Date of birth: {formatDate(participant.date_of_birth)}</span>
+                        <span>Age override: {participant.age_override ?? "Not set"}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : "Not set"}</dd></div>
+              </dl>
+            </section>
+            <section aria-labelledby="trial-lesson-contact-title">
+              <h3 id="trial-lesson-contact-title">Contact Information</h3>
+              <dl className="detail-list trial-lesson-details-list">
+                <div><dt>Contact email</dt><dd>{contacts.filter((contact) => contact.contact_type === "email").map((contact) => contact.value).join(", ") || "Not set"}</dd></div>
+                <div><dt>Contact phone</dt><dd>{contacts.filter((contact) => contact.contact_type === "phone").map((contact) => contact.value).join(", ") || "Not set"}</dd></div>
+                <div><dt>Inquiry method</dt><dd>{prospect?.inquiry_methods?.label || "Not set"}</dd></div>
+                <div><dt>Acquisition source</dt><dd>{prospect?.acquisition_sources?.label || "Not set"}</dd></div>
+              </dl>
+            </section>
+            <section aria-labelledby="trial-lesson-lesson-title">
+              <h3 id="trial-lesson-lesson-title">Lesson Information</h3>
+              <dl className="detail-list trial-lesson-details-list">
+                <div><dt>Trial date</dt><dd>{formatDate(trialLesson.trial_date)}</dd></div>
+                <div><dt>Trial time</dt><dd>{formatLessonTime(trialLesson.trial_time)}</dd></div>
+                <div><dt>School</dt><dd>{trialLesson.schools?.name || "Not set"}</dd></div>
+                <div><dt>Assigned teacher</dt><dd>{trialLesson.assigned_teacher?.full_name || trialLesson.assigned_teacher?.email || "Not set"}</dd></div>
+                <div><dt>Age group</dt><dd>{participants.map((participant) => participant.age_group?.label).filter(Boolean).join(", ") || "Not set"}</dd></div>
+                <div><dt>Course / level</dt><dd>{formatTrialLevel(trialLesson)}</dd></div>
+                <div><dt>Lesson type</dt><dd>{formatLessonType(trialLesson.lesson_type)}</dd></div>
+                <div><dt>Booking status</dt><dd>{isConverted ? "Converted" : trialLesson.status ? formatTrialStatus(trialLesson.status) : "Not set"}</dd></div>
+                <div><dt>Linked trial package</dt><dd>{packageLabel}</dd></div>
+                {editableNote("Customer request", "customerRequest", trialLesson.customer_request)}
+                {editableNote("Internal notes", "internalNotes", trialLesson.internal_notes)}
+              </dl>
+            </section>
+            <section aria-labelledby="trial-lesson-feedback-title">
+              <h3 id="trial-lesson-feedback-title">Trial Feedback &amp; Follow-up</h3>
+              <dl className="detail-list trial-lesson-details-list">
+                {editableNote("Trial feedback", "trialFeedback", trialLesson.trial_feedback)}
+                {editableNote("Follow-up notes", "followUpNotes", trialLesson.follow_up_notes)}
+                <div><dt>Follow-up date</dt><dd>{editing ? (
+                  <input aria-label="Follow-up date" onChange={(event) => updateDraft("manualFollowUpDate", event.target.value)} type="date" value={draft?.manualFollowUpDate ?? ""} />
+                ) : (trialLesson.manual_follow_up_date ? formatDate(trialLesson.manual_follow_up_date) : "Not set")}</dd></div>
+              </dl>
+              {editing ? <p className="trial-lesson-follow-up-hint">This date is a staff note. It does not schedule a reminder or send an email.</p> : null}
+            </section>
+            {editing ? (
+              <div className="trial-lesson-details-footer">
+                {saveError ? <p className="inline-alert" role="alert">{saveError}</p> : null}
+                <div className="form-actions">
+                  <button className="secondary-button" disabled={saving} onClick={cancelEdit} type="button">Cancel</button>
+                  <button className="primary-button button-with-icon" disabled={saving} onClick={saveChanges} type="button">
+                    <ActionIcon name="save" /> {saving ? "Saving..." : "Save Changes"}
+                  </button>
+                </div>
+              </div>
+            ) : null}
+          </div>
         ) : null}
       </section>
     </div>

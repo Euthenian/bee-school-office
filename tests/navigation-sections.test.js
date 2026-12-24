@@ -14,7 +14,7 @@ test("every existing navigation route appears once in the requested section and 
     ["/dashboard/", "/todo/"],
     ["/students/", "/trial-lessons/", "/classes/"],
     ["/staff/", "/teachers/", "/users/"],
-    ["/communications/"],
+    ["/communications/", "/automations/"],
     ["/finance/", "/payroll/", "/billing/", "/expenses/", "/expenses/financial-docs/"],
     ["/questions/", "/schools/", "/school-calendar/", "/settings/"]
   ]);

@@ -45,6 +45,7 @@ const navigationIcons = {
   "/teachers/": "users",
   "/classes/": "book",
   "/communications/": "mail",
+  "/automations/": "calendar-clock",
   "/finance/": "money",
   "/payroll/": "money",
   "/billing/": "document",

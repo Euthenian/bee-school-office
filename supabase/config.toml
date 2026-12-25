@@ -7,6 +7,11 @@ verify_jwt = false
 [functions.monthly-calendar-reminder]
 verify_jwt = false
 
+# Preview verifies the user's JWT through an administrator RPC. Cron calls use
+# a separate secret; both modes require their own proof.
+[functions.school-closure-reminder]
+verify_jwt = false
+
 # Each function validates its own distinct bearer proof before reading Bee data.
 [functions.coach-brief-ticket-issue]
 verify_jwt = false

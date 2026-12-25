@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AutomatedCommunications } from "@/components/AutomatedCommunications";
+import { SchoolClosureReminderAutomation } from "@/components/SchoolClosureReminderAutomation";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
 import { DataSurface, ResponsiveTable } from "@/components/Surface";
@@ -118,5 +119,6 @@ export default function AutomationsPage() {
     </DataSurface>
     <div id="monthly-calendar-settings"><AutomatedCommunications profile={profile} session={session}
       preferredOrganizationId={selectedOrganizationId} onStatusChanged={() => refresh()} /></div>
+    <SchoolClosureReminderAutomation organizationId={selectedOrganizationId} session={session} />
   </>;
 }

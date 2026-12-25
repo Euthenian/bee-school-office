@@ -28,6 +28,7 @@ import {
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const migration = read("../supabase/migrations/20261126002000_email_template_manager.sql");
+const reminderMigration = read("../supabase/migrations/20261225001000_school_closure_reminder_automation.sql");
 const availabilityMigration = read("../supabase/migrations/20261130001000_trial_template_availability.sql");
 const categoryMigration = read("../supabase/migrations/20261130002000_communication_template_categories.sql");
 const manager = read("../components/CommunicationTemplateManager.js");
@@ -38,7 +39,7 @@ const selector = read("../components/EmailTemplateSelector.js");
 
 const automationKeys = [
   "trial_lesson_confirmation", "no_show_follow_up", "monthly_calendar_reminder",
-  "student_departure_confirmation", "ai_eigo_student_invitation"
+  "student_departure_confirmation", "ai_eigo_student_invitation", "school_closure_reminder"
 ];
 
 function parseSqlArray(text) {
@@ -46,7 +47,7 @@ function parseSqlArray(text) {
 }
 
 test("system template rules in JS mirror the SQL rules exactly", () => {
-  const rows = [...migration.matchAll(/\('([a-z_]+)',\s*array\[([^\]]*)\]::text\[\],\s*array\[([^\]]*)\]::text\[\]\)/g)];
+  const rows = [...reminderMigration.matchAll(/\('([a-z_]+)',\s*array\[([^\]]*)\]::text\[\],\s*array\[([^\]]*)\]::text\[\]\)/g)];
   const sqlRules = Object.fromEntries(rows.map(([, key, allowed, required]) => [key, {
     allowed: parseSqlArray(allowed), required: parseSqlArray(required)
   }]));

@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { DataSurface, ResponsiveTable } from "@/components/Surface";
 import { useAuth } from "@/components/AuthProvider";
 import { buildAutomationOverview } from "@/lib/automations";
+import { defaultAutomationDescriptions } from "@/lib/automation-descriptions";
 import { canManageBilling, canViewAutomations } from "@/lib/roles";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
 
@@ -33,6 +34,8 @@ export default function AutomationsPage() {
     .map((membership) => ({ id: membership.organization_id, name: membership.organizations?.name || "Organization" })), [profile]);
   const [organizationId, setOrganizationId] = useState("");
   const [preferredSchoolId, setPreferredSchoolId] = useState("");
+  const [closureOverview, setClosureOverview] = useState(null);
+  const updateClosureOverview = useCallback((overview) => setClosureOverview(overview), []);
   const selectedOrganizationId = organizationId || organizations[0]?.id || "";
   const [state, setState] = useState({ loading: true, refreshing: false, error: "", data: null });
 
@@ -102,12 +105,17 @@ export default function AutomationsPage() {
         <p>Manage recipients, templates and schedules here. Cron status shows whether each worker is actually scheduled.</p>
       </div></div>
       <div className="automation-email-index">
-        <a href="#school-closure-reminder">School Closure Reminder</a>
-        <a href="#monthly-calendar-reminder">Monthly Calendar Reminder</a>
+        <a href="#school-closure-reminder"><strong>School Closure Reminder</strong>
+          <span>{closureOverview?.organizationId === selectedOrganizationId
+            ? closureOverview.description : defaultAutomationDescriptions.school_closure_reminder}</span></a>
+        <a href="#monthly-calendar-reminder"><strong>Monthly Calendar Reminder</strong>
+          <span>{state.data?.automations.find((item) => item.key === "monthly_calendar_reminder")?.description
+            || defaultAutomationDescriptions.monthly_calendar_reminder}</span></a>
       </div>
     </DataSurface>
     <SchoolClosureReminderAutomation organizationId={selectedOrganizationId} session={session}
       preferredSchoolId={preferredSchoolId}
+      onOverviewChange={updateClosureOverview}
       canEditTemplates={canManageBilling(profile)}
       cronState={state.data?.automations.find((item) => item.key === "school_closure_reminder")?.cronState}
       onStatusChanged={() => refresh()} />

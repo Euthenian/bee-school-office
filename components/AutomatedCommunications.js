@@ -3,7 +3,9 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { AutomationActivation } from "@/components/AutomationActivation";
+import { AutomationDescriptionField } from "@/components/AutomationDescriptionField";
 import { ResponsiveTable } from "@/components/Surface";
+import { displayAutomationDescription } from "@/lib/automation-descriptions";
 import { isCompatibleAutomationTemplate, nextMonthlyReminderRun } from "@/lib/automation-template-management";
 import {
   fetchMonthlyCalendarReminderStatus,
@@ -19,7 +21,8 @@ function formFromStatus(status) {
     enabled: Boolean(status?.enabled),
     day: status?.scheduled_day ? String(status.scheduled_day) : "",
     time: status?.scheduled_time?.slice(0, 5) || "",
-    template_key: status?.template_key || "monthly_calendar_reminder"
+    template_key: status?.template_key || "monthly_calendar_reminder",
+    description: displayAutomationDescription(status?.description, "monthly_calendar_reminder")
   };
 }
 
@@ -139,7 +142,7 @@ export function AutomatedCommunications({ profile, session, preferredOrganizatio
 
   return <section aria-label="Monthly Calendar Reminder" className="data-surface communication-center-section" id="monthly-calendar-reminder">
     <div className="communication-center-heading"><div><h2>Monthly Calendar Reminder</h2>
-      <p>Send the official monthly calendar to active students in this organization.</p></div></div>
+      <p>{displayAutomationDescription(status?.description, "monthly_calendar_reminder")}</p></div></div>
     {!organizations.length ? <p>Automation settings are available to organization administrators.</p> : null}
     {organizations.length ? <>
       {organizations.length > 1 && !preferredOrganizationId ? <label className="student-form"><span>Organization</span>
@@ -176,6 +179,7 @@ export function AutomatedCommunications({ profile, session, preferredOrganizatio
             </option>)}
           </select></label>
         </div>
+        <AutomationDescriptionField value={form.description} onChange={(description) => setForm({ ...form, description })} disabled={state.busy} />
         <p>Use an active calendar template with the official calendar URL before enabling. Cron is configured separately.</p>
         <p aria-live="polite" className={dirty ? "automation-unsaved" : "automation-saved"}>{dirty ? "Unsaved changes" : "All changes saved"}</p>
         <button className="primary-button" disabled={state.busy || !organizationId || !status} type="submit">Save settings</button>

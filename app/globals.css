@@ -4065,7 +4065,11 @@ dd {
 .automation-state-warning { background: #fff2cf; color: #77510b; }
 .automation-state-unknown { background: #edf0f4; color: #536477; }
 .automation-email-index { display: flex; flex-wrap: wrap; gap: 12px; padding: 16px 20px; }
-.automation-email-index a { background: #eef5f4; border-radius: 8px; color: #176451; font-size: .82rem; font-weight: 700; padding: 9px 12px; }
+.automation-email-index a { background: #eef5f4; border-radius: 8px; color: #176451; display: grid; flex: 1 1 260px; font-size: .82rem; gap: 4px; padding: 9px 12px; }
+.automation-email-index a span { color: #435f61; font-size: .75rem; font-weight: 500; line-height: 1.45; }
+.automation-description-field { display: grid; gap: 6px; margin-top: 14px; }
+.automation-description-field textarea { min-height: 70px; resize: vertical; width: 100%; }
+.automation-description-field small { color: var(--muted); }
 .automation-control-bar { align-items: center; background: #f5f8fa; border: 1px solid #dce5ed; border-radius: 10px; display: flex; flex-wrap: wrap; gap: 14px 30px; margin: 16px 0; padding: 12px 15px; }
 .automation-control-group { align-items: center; display: flex; flex-wrap: wrap; gap: 9px; }
 .automation-control-group > span { color: var(--muted); font-size: .78rem; font-weight: 700; }

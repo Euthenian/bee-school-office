@@ -10,6 +10,7 @@ import {
 const migration = readFileSync(new URL("../supabase/migrations/20261013001000_monthly_calendar_reminder.sql", import.meta.url), "utf8");
 const edge = readFileSync(new URL("../supabase/functions/monthly-calendar-reminder/index.ts", import.meta.url), "utf8");
 const center = readFileSync(new URL("../app/(app)/communications/page.js", import.meta.url), "utf8");
+const automationsPage = readFileSync(new URL("../app/(app)/automations/page.js", import.meta.url), "utf8");
 
 test("monthly audience is exactly active students in the configured organization and moves by ID batches", () => {
   assert.match(migration, /s\.organization_id = v_settings\.organization_id and s\.status = 'active'/);
@@ -59,7 +60,8 @@ test("disabled automation never queues and failure requires deliberate review", 
   assert.doesNotMatch(claimFunction, /claim_expires_at\s*</);
   assert.match(edge, /MONTHLY_CALENDAR_CRON_SECRET/);
   assert.doesNotMatch(migration, /cron\.schedule/);
-  assert.match(center, /<AutomatedCommunications/);
+  assert.match(automationsPage, /<AutomatedCommunications/);
+  assert.doesNotMatch(center, /<AutomatedCommunications/);
 });
 
 test("scheduler handles multiple batches without sending email itself", async () => {

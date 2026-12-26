@@ -35,7 +35,7 @@ test("cron states preserve Active, Paused, Missing and Unknown without guessing"
     ],
     monthlyStatus: { enabled: true, scheduled_day: 5, scheduled_time: "10:00:00", last_execution_at: "2026-12-05T01:00:00Z", run_completed_at: "2026-12-05T01:02:00Z", sent_count: 3, failed_count: 1, skipped_count: 2 },
     trialHealth: { last_result: "http_200_function_unhealthy" }
-  });
+  }).filter((row) => row.key !== "school_closure_reminder");
   assert.deepEqual(rows.map((row) => row.cronState), ["Active", "Paused", "Missing", "Unknown"]);
   assert.equal(rows[0].triggerResult, "Triggered successfully");
   assert.equal(rows[0].processingResult, "3 sent · 1 failed · 2 skipped");
@@ -43,7 +43,8 @@ test("cron states preserve Active, Paused, Missing and Unknown without guessing"
   assert.equal(rows[1].triggerResult, "Trigger failed");
   assert.equal(rows[2].processingResult, "Worker reported a problem");
   assert.equal(rows[3].processingResult, "Unknown — no per-run receipt");
-  assert.deepEqual(buildAutomationOverview({ cronRows: rows, cronError: true }).map((row) => row.cronState),
+  assert.deepEqual(buildAutomationOverview({ cronRows: rows, cronError: true })
+    .filter((row) => row.key !== "school_closure_reminder").map((row) => row.cronState),
     ["Unknown", "Unknown", "Unknown", "Unknown"]);
 });
 
@@ -72,7 +73,7 @@ test("only active crons receive a next execution", () => {
     { automation_key: "monthly_calendar_reminder", cron_state: "Active", schedule_utc: "*/15 * * * *" },
     { automation_key: "communications_dispatch", cron_state: "Paused", schedule_utc: "* * * * *" },
     { automation_key: "gmail_trial_booking_poll", cron_state: "Missing" }
-  ] });
+  ] }).filter((row) => row.key !== "school_closure_reminder");
   assert.equal(rows[0].nextCronRunAt, "2026-12-10T00:15:00.000Z");
   assert.equal(rows[1].nextCronRunAt, null);
   assert.equal(rows[2].nextCronRunAt, null);
@@ -94,7 +95,7 @@ test("scheduler RPC is read-only, permission checked and returns no command or s
 
 test("the existing monthly preview and delivery counters remain available", () => {
   assert.match(panel, /previewStudentTemplateCommunication/);
-  assert.match(panel, /Preview for an active student/);
+  assert.match(panel, /Recipient preview/);
   for (const count of ["sent_count", "failed_count", "skipped_count"]) assert.match(panel, new RegExp(count));
   assert.match(panel, /saveMonthlyCalendarReminderSettings/);
 });

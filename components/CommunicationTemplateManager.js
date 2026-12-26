@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { buildAutomationAssociations, filterByTemplateUsage, templateUsage } from "@/lib/automation-template-management";
 import { ActionIcon } from "@/components/ActionIcon";
 import { ActionToolbar } from "@/components/ActionToolbar";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -37,7 +39,7 @@ import {
 
 const newTemplate = { id: null, is_system: false, name: "", category: DEFAULT_COMMUNICATION_TEMPLATE_CATEGORY, subcategory: null, subject_template: "", body_template: `\n\n${OFFICIAL_EMAIL_SIGNATURE}`, status: "active" };
 const dialogTitles = { create: "Create template", duplicate: "Duplicate template", edit: "Edit template" };
-const defaultFilters = { search: "", status: "all", type: "all", category: "all" };
+const defaultFilters = { search: "", status: "all", type: "all", category: "all", usage: "all" };
 const categoryIcons = {
   school_closures_holidays: "calendar",
   payments_billing: "money",
@@ -47,7 +49,7 @@ const categoryIcons = {
   general_communication: "mail"
 };
 
-export function CommunicationTemplateManager({ canEdit, session }) {
+export function CommunicationTemplateManager({ canEdit, profile, session, templateKey = "" }) {
   const [templates, setTemplates] = useState([]);
   const [filters, setFilters] = useState(defaultFilters);
   const [form, setForm] = useState(null);
@@ -56,16 +58,22 @@ export function CommunicationTemplateManager({ canEdit, session }) {
   const [collapsedCategories, setCollapsedCategories] = useState([]);
   const [expandedInactive, setExpandedInactive] = useState([]);
   const [schools, setSchools] = useState([]);
+  const [associationsByKey, setAssociationsByKey] = useState({});
   const [selectedSchoolId, setSelectedSchoolId] = useState("");
   const [schoolOrders, setSchoolOrders] = useState([]);
   const [reorderBusy, setReorderBusy] = useState(false);
   const [draggedTemplate, setDraggedTemplate] = useState(null);
   const [state, setState] = useState({ error: "", loading: true, notice: "" });
-  const shownTemplates = useMemo(() => filterTemplates(templates, filters), [filters, templates]);
+  const memberOrganizationIds = useMemo(() => (profile?.organization_memberships || [])
+    .filter((membership) => ["super_admin", "franchise_owner"].includes(membership.role))
+    .map((membership) => membership.organization_id), [profile]);
+  const shownTemplates = useMemo(() => filterByTemplateUsage(
+    filterTemplates(templates, filters), filters.usage, associationsByKey
+  ), [associationsByKey, filters, templates]);
   const groupedTemplates = useMemo(() => groupManagerTemplates(shownTemplates, schoolOrders), [shownTemplates, schoolOrders]);
   const categoryCounts = useMemo(() => groupCommunicationTemplates(templates), [templates]);
   const canReorder = canEdit && Boolean(selectedSchoolId) && !reorderBusy
-    && !filters.search.trim() && filters.type === "all" && filters.status === "all";
+    && !filters.search.trim() && filters.type === "all" && filters.status === "all" && filters.usage === "all";
 
   useEffect(() => {
     if (!session) return;
@@ -77,15 +85,32 @@ export function CommunicationTemplateManager({ canEdit, session }) {
       ]);
       if (!active) return;
       setTemplates(data || []);
+      if (templateKey) {
+        const linked = (data || []).find((template) => template.template_key === templateKey);
+        if (linked && canEdit) setForm({ mode: "edit", template: linked });
+        else if (linked) setPreviewed(linked);
+      }
       setSchools(schoolResult.data || []);
       setSelectedSchoolId((current) => current || schoolResult.data?.[0]?.id || "");
+      const visibleSchools = schoolResult.data || [];
+      const organizationIds = [...new Set([...memberOrganizationIds, ...visibleSchools.map((school) => school.organization_id)])];
+      const [monthlyResult, closureResult] = await Promise.all([
+        organizationIds.length ? supabase.from("monthly_calendar_reminder_settings")
+          .select("organization_id,template_key,enabled").in("organization_id", organizationIds)
+          : { data: [], error: null },
+        visibleSchools.length ? supabase.from("school_closure_reminder_settings")
+          .select("school_id,organization_id,template_key,enabled").in("school_id", visibleSchools.map((school) => school.id))
+          : { data: [], error: null }
+      ]);
+      if (!active) return;
+      setAssociationsByKey(buildAutomationAssociations(monthlyResult.data || [], closureResult.data || [], visibleSchools, organizationIds));
       setState((current) => ({ ...current,
-        error: error?.message || schoolResult.error?.message || "", loading: false
+        error: error?.message || schoolResult.error?.message || monthlyResult.error?.message || closureResult.error?.message || "", loading: false
       }));
     }
     fetchInitialTemplates();
     return () => { active = false; };
-  }, [session]);
+  }, [canEdit, memberOrganizationIds, session, templateKey]);
 
   useEffect(() => {
     if (!session || !selectedSchoolId) return;
@@ -208,6 +233,13 @@ export function CommunicationTemplateManager({ canEdit, session }) {
             </div></td>
             <td className="template-subject-cell">{template.subject_template || "No subject"}</td>
             <td><StatusBadge value={template.status} /></td>
+            <td>{templateUsage(template, associationsByKey[template.template_key] || []).label}</td>
+            <td>{(associationsByKey[template.template_key] || []).length ?
+              (associationsByKey[template.template_key] || []).map((association) =>
+                <Link className="template-automation-link" href={association.href}
+                  key={association.href}>
+                  {association.label} · {association.scope}{association.enabled ? "" : " (Disabled)"}
+                </Link>) : "—"}</td>
             <td><TemplateAvailability template={template} /></td>
             <td><TemplateRowActions busy={Boolean(statusActionId) || reorderBusy}
               canEdit={canEdit} onChangeStatus={changeStatus} onOpenForm={openForm}
@@ -267,6 +299,14 @@ export function CommunicationTemplateManager({ canEdit, session }) {
                 <option value="inactive">Inactive</option>
               </select>
             </label>
+            <label className="email-template-filter-select">
+              <ActionIcon name="mail" />
+              <select aria-label="Usage" onChange={(event) => updateFilter("usage", event.target.value)} value={filters.usage}>
+                <option value="all">All</option>
+                <option value="manual">Manual</option>
+                <option value="automated">Automated</option>
+              </select>
+            </label>
           </div>
           <button className="email-template-reset" onClick={() => setFilters(defaultFilters)} type="button">
             <ActionIcon name="rotate" /> Reset filters
@@ -314,11 +354,11 @@ export function CommunicationTemplateManager({ canEdit, session }) {
                     {group.subgroups.length ? <ResponsiveTable>
                       <table className="email-template-list-table">
                         <thead><tr>
-                          <th>Template name</th><th>Subject</th><th>Status</th><th>Available in</th><th>Actions</th>
+                          <th>Template name</th><th>Subject</th><th>Status</th><th>Usage</th><th>Linked Automation</th><th>Available in</th><th>Actions</th>
                         </tr></thead>
                         <tbody>{group.subgroups.flatMap((subgroup) => [
                           <tr className="template-subgroup-heading" key={`subgroup-${subgroup.key}`}>
-                            <th colSpan={5} scope="rowgroup">{subgroup.label} <span>({subgroup.templates.length})</span></th>
+                            <th colSpan={7} scope="rowgroup">{subgroup.label} <span>({subgroup.templates.length})</span></th>
                           </tr>,
                           ...renderTemplateRows(subgroup.templates, group.key, subgroup.key, true)
                         ])}</tbody>
@@ -333,7 +373,7 @@ export function CommunicationTemplateManager({ canEdit, session }) {
                       <div hidden={!inactiveOpen} id={`${tableId}-inactive`}>
                         <ResponsiveTable><table className="email-template-list-table">
                           <thead><tr>
-                            <th>Template name</th><th>Subject</th><th>Status</th><th>Available in</th><th>Actions</th>
+                            <th>Template name</th><th>Subject</th><th>Status</th><th>Usage</th><th>Linked Automation</th><th>Available in</th><th>Actions</th>
                           </tr></thead>
                           <tbody>{renderTemplateRows(group.inactiveTemplates, group.key, "inactive", false)}</tbody>
                         </table></ResponsiveTable>
@@ -471,7 +511,7 @@ function TemplateFormDialog({ mode, onCancel, onSaved, template }) {
   const bodyRef = useRef(null);
   const lastFieldRef = useRef("body_template");
   // A copy is always a custom template; an edit keeps the original's rules.
-  const ruleSource = mode === "edit" ? template : { is_system: false };
+  const ruleSource = mode === "edit" ? { ...template, category: draft.category } : { is_system: false, category: draft.category };
   const { allowed, required } = getTemplateVariableRules(ruleSource);
   const usedVariables = findTemplateVariables(draft.subject_template, draft.body_template);
   const unsupported = usedVariables.filter((key) => !allowed.includes(key));

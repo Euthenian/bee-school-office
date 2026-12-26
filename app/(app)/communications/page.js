@@ -6,7 +6,6 @@ import { useSearchParams } from "next/navigation";
 import { ActionIcon } from "@/components/ActionIcon";
 import { CommunicationComposer } from "@/components/CommunicationComposer";
 import { CommunicationTemplateManager } from "@/components/CommunicationTemplateManager";
-import { AutomatedCommunications } from "@/components/AutomatedCommunications";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -32,6 +31,7 @@ function CommunicationsContent() {
   const studentId = searchParams.get("studentId") || "";
   const prospectId = searchParams.get("prospectId") || "";
   const trialLessonId = searchParams.get("trialLessonId") || "";
+  const templateKey = searchParams.get("template") || "";
   const mayCommunicate = canManageCommunications(profile);
   const mayEditTemplates = canManageBilling(profile);
   const mayViewAutomations = canViewAutomations(profile);
@@ -139,11 +139,9 @@ function CommunicationsContent() {
           </div>
         </div>
         <div aria-labelledby="communication-templates-tab" className="communication-workspace-content" hidden={activeTab !== "templates"} id="communication-templates-panel" role="tabpanel">
-          <CommunicationTemplateManager canEdit={mayEditTemplates} session={session} />
+          <CommunicationTemplateManager canEdit={mayEditTemplates} profile={profile} session={session} templateKey={templateKey} />
         </div>
       </section>
-
-      <AutomatedCommunications profile={profile} session={session} />
 
       {composerOpen ? <CommunicationComposer context={{ studentId, studentTemplateMode: true }} onCancel={() => setComposerOpen(false)} onSent={() => {
         setComposerOpen(false);

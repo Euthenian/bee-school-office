@@ -240,7 +240,7 @@ test("the database protects system templates, keys, and rows", () => {
 });
 
 test("the manager offers each action to the right people and templates", () => {
-  assert.match(center, /<CommunicationTemplateManager canEdit=\{mayEditTemplates\} session=\{session\} \/>/);
+  assert.match(center, /<CommunicationTemplateManager canEdit=\{mayEditTemplates\} profile=\{profile\} session=\{session\} templateKey=\{templateKey\} \/>/);
   assert.match(center, /const mayEditTemplates = canManageBilling\(profile\);/);
   assert.match(manager, /\{canEdit \? \(\s*<button className="primary-button button-with-icon email-template-create" onClick=\{\(\) => openForm\("create"\)\} type="button">\s*<ActionIcon name="plus" \/> Create template/);
   // Preview for everyone; Edit, Duplicate and the status action only for super admins.

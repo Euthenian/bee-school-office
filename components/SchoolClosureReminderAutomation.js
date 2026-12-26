@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { AutomationActivation } from "@/components/AutomationActivation";
+import { isCompatibleAutomationTemplate } from "@/lib/automation-template-management";
 import { fetchSchools } from "@/lib/data";
 import { nextReminderRun } from "@/lib/school-closure-reminder";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
@@ -8,6 +11,7 @@ import { ResponsiveTable } from "@/components/Surface";
 
 const days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const defaults = { enabled: false, send_weekday: 7, send_time: "10:00", template_key: "school_closure_reminder" };
+const dashboardUrl = "https://ai-eigo.com/dashboard";
 const exclusionLabels = {
   student_not_active_on_date: "Student was not active on this date",
   enrollment_not_active_on_date: "Enrollment was not active on this date",
@@ -20,7 +24,7 @@ const exclusionLabels = {
   already_queued_for_week: "A reminder was already queued for this week"
 };
 
-export function SchoolClosureReminderAutomation({ organizationId, session }) {
+export function SchoolClosureReminderAutomation({ organizationId, session, preferredSchoolId = "", cronState, onStatusChanged, canEditTemplates = false }) {
   const [schools, setSchools] = useState([]);
   const [schoolId, setSchoolId] = useState("");
   const [settings, setSettings] = useState(defaults);
@@ -33,6 +37,7 @@ export function SchoolClosureReminderAutomation({ organizationId, session }) {
   const [notice, setNotice] = useState("");
   const next = useMemo(() => nextReminderRun(new Date(), Number(savedSettings.send_weekday), savedSettings.send_time), [savedSettings]);
   const selectedSchoolValid = schools.some((school) => school.id === schoolId && school.organization_id === organizationId);
+  const dirty = JSON.stringify(settings) !== JSON.stringify(savedSettings);
 
   useEffect(() => {
     if (!session || !organizationId) return;
@@ -41,19 +46,19 @@ export function SchoolClosureReminderAutomation({ organizationId, session }) {
       const db = getSupabaseBrowserClient();
       const [schoolResult, templateResult] = await Promise.all([
         fetchSchools(db),
-        db.from("communication_templates").select("template_key,name,variable_keys")
+        db.from("communication_templates").select("template_key,name,channel,status,category,variable_keys")
           .eq("category", "school_closures_holidays").eq("channel", "email").eq("status", "active")
       ]);
       if (!alive) return;
       if (schoolResult.error || templateResult.error) setError(schoolResult.error?.message || templateResult.error?.message);
       const visible = (schoolResult.data || []).filter((row) => row.organization_id === organizationId && row.status === "active");
       setSchools(visible);
-      setSchoolId(visible[0]?.id || "");
-      setTemplates((templateResult.data || []).filter((row) => row.variable_keys?.length === 1 && row.variable_keys[0] === "closure_dates_jp"));
+      setSchoolId(visible.some((school) => school.id === preferredSchoolId) ? preferredSchoolId : visible[0]?.id || "");
+      setTemplates((templateResult.data || []).filter((row) => isCompatibleAutomationTemplate(row, "school_closure_reminder")));
     }
     load();
     return () => { alive = false; };
-  }, [organizationId, session]);
+  }, [organizationId, preferredSchoolId, session]);
 
   useEffect(() => {
     if (!schoolId || !session) return;
@@ -88,6 +93,7 @@ export function SchoolClosureReminderAutomation({ organizationId, session }) {
     else {
       const saved = { ...data, send_time: String(data.send_time).slice(0, 5) };
       setSettings(saved); setSavedSettings(saved); setNotice("Settings saved.");
+      onStatusChanged?.();
     }
     setBusy(false);
   }
@@ -110,11 +116,16 @@ export function SchoolClosureReminderAutomation({ organizationId, session }) {
     else setHistory(data || []);
   }
 
-  return <section className="data-surface communication-center-section" aria-label="School Closure Reminder">
+  return <section className="data-surface communication-center-section" aria-label="School Closure Reminder" id="school-closure-reminder">
     <div className="communication-center-heading"><div><h2>School Closure Reminder</h2>
       <p>Exceptional school calendar closures only. Regular weekly closures never send reminders.</p></div></div>
     {error ? <p className="inline-alert" role="alert">{error}</p> : null}
     {notice ? <p className="inline-success">{notice}</p> : null}
+    <AutomationActivation enabled={settings.enabled} savedEnabled={savedSettings.enabled} cronState={cronState}
+      onToggle={(enabled) => setSettings((current) => ({ ...current, enabled }))} disabled={busy || !selectedSchoolValid} />
+    <p>Assigned template: <strong>{templates.find((template) => template.template_key === savedSettings.template_key)?.name || savedSettings.template_key}</strong>{" "}
+      <Link href={`/communications/?template=${encodeURIComponent(savedSettings.template_key)}`}>
+        {canEditTemplates ? "Edit template" : "View template"}</Link></p>
     <form className="student-form" onSubmit={save}>
       <div className="form-grid">
         <label><span>School</span><select value={schoolId} onChange={(event) => setSchoolId(event.target.value)}>
@@ -128,12 +139,12 @@ export function SchoolClosureReminderAutomation({ organizationId, session }) {
           {templates.map((template) => <option key={template.template_key} value={template.template_key}>{template.name}</option>)}
         </select></label>
       </div>
-      <label className="primary-check communication-variable-choice"><input type="checkbox" checked={settings.enabled}
-        onChange={(event) => setSettings({ ...settings, enabled: event.target.checked })} /><span>Enable School Closure Reminder</span></label>
       <p>Next scheduled run (when Cron is active): {next ? new Date(next.runAt).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" }) : "Unavailable"} JST</p>
       <p>Covered dates: {next?.week.start || "—"} through {next?.week.end || "—"}</p>
+      <p aria-live="polite" className={dirty ? "automation-unsaved" : "automation-saved"}>{dirty ? "Unsaved changes" : "All changes saved"}</p>
       <button className="primary-button" type="submit" disabled={busy || !selectedSchoolValid || !templates.length}>Save settings</button>
-      <button className="secondary-button" type="button" disabled={busy || !selectedSchoolValid} onClick={showPreview}>Preview Recipients</button>
+      <button className="secondary-button" type="button" disabled={busy || !selectedSchoolValid || dirty} onClick={showPreview}>Preview Recipients</button>
+      {dirty ? <p>Save settings to preview the assigned template.</p> : null}
     </form>
     {preview ? <div className="student-form" aria-label="Read-only recipient preview">
       <h3>Recipient preview · {preview.total_emails} {preview.total_emails === 1 ? "email" : "emails"}</h3>
@@ -144,7 +155,9 @@ export function SchoolClosureReminderAutomation({ organizationId, session }) {
       {preview.recipients.map((recipient) => <div className="communication-preview" key={recipient.email}>
         <p><strong>To:</strong> {recipient.email} · {recipient.student_ids.length} student(s)</p>
         <p><strong>Subject:</strong> {recipient.subject}</p>
-        <pre className="communication-preview-body">{recipient.body}</pre>
+        <pre className="communication-preview-body">{recipient.body.split(dashboardUrl).map((part, index) =>
+          <span key={index}>{index ? <a href={dashboardUrl} rel="noopener noreferrer" target="_blank">{dashboardUrl}</a> : null}{part}</span>
+        )}</pre>
       </div>)}
       <h4>Excluded students</h4>
       {preview.excluded.length ? <ul>{preview.excluded.map((row, index) => <li key={`${row.student_id}-${row.date}-${index}`}>

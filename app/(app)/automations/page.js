@@ -8,7 +8,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { DataSurface, ResponsiveTable } from "@/components/Surface";
 import { useAuth } from "@/components/AuthProvider";
 import { buildAutomationOverview } from "@/lib/automations";
-import { canViewAutomations } from "@/lib/roles";
+import { canManageBilling, canViewAutomations } from "@/lib/roles";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
 
 function japanDate(value) {
@@ -32,8 +32,16 @@ export default function AutomationsPage() {
     .filter((membership) => ["super_admin", "franchise_owner"].includes(membership.role))
     .map((membership) => ({ id: membership.organization_id, name: membership.organizations?.name || "Organization" })), [profile]);
   const [organizationId, setOrganizationId] = useState("");
+  const [preferredSchoolId, setPreferredSchoolId] = useState("");
   const selectedOrganizationId = organizationId || organizations[0]?.id || "";
   const [state, setState] = useState({ loading: true, refreshing: false, error: "", data: null });
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const linkedOrganization = params.get("organizationId");
+    if (organizations.some((organization) => organization.id === linkedOrganization)) setOrganizationId(linkedOrganization);
+    setPreferredSchoolId(params.get("schoolId") || "");
+  }, [organizations]);
 
   const refresh = useCallback(async (showSpinner = false) => {
     if (!session || !mayView || !selectedOrganizationId) return;
@@ -89,15 +97,33 @@ export default function AutomationsPage() {
         {state.data.organizations.map((organization) => <option key={organization.id} value={organization.id}>{organization.name}</option>)}
       </select>
     </label> : null}
-    <DataSurface className="automations-surface" aria-label="Automation scheduler status">
-      <div className="surface-header"><div><h2>Scheduled services</h2>
-        <p>A successful cron trigger only starts a worker. Delivery and processing results are shown separately.</p>
+    <DataSurface className="automations-surface" aria-label="Email Automations">
+      <div className="surface-header"><div><h2>Email Automations</h2>
+        <p>Manage recipients, templates and schedules here. Cron status shows whether each worker is actually scheduled.</p>
+      </div></div>
+      <div className="automation-email-index">
+        <a href="#school-closure-reminder">School Closure Reminder</a>
+        <a href="#monthly-calendar-reminder">Monthly Calendar Reminder</a>
+      </div>
+    </DataSurface>
+    <SchoolClosureReminderAutomation organizationId={selectedOrganizationId} session={session}
+      preferredSchoolId={preferredSchoolId}
+      canEditTemplates={canManageBilling(profile)}
+      cronState={state.data?.automations.find((item) => item.key === "school_closure_reminder")?.cronState}
+      onStatusChanged={() => refresh()} />
+    <AutomatedCommunications profile={profile} session={session}
+      preferredOrganizationId={selectedOrganizationId}
+      cronState={state.data?.automations.find((item) => item.key === "monthly_calendar_reminder")?.cronState}
+      onStatusChanged={() => refresh()} />
+    <DataSurface className="automations-surface" aria-label="System Services">
+      <div className="surface-header"><div><h2>System Services</h2>
+        <p>Technical processes and their latest scheduler results.</p>
       </div></div>
       {state.data ? <ResponsiveTable><table className="automations-table"><thead><tr>
-        <th>Automation</th><th>Bee Office</th><th>Cron</th><th>Schedule in Japan</th>
+        <th>Service</th><th>Bee Office</th><th>Cron</th><th>Schedule in Japan</th>
         <th>Next cron run (JST)</th><th>Last cron run</th><th>Trigger result</th><th>Processing result</th>
       </tr></thead><tbody>
-        {state.data.automations.map((item) => <tr key={item.key}>
+        {state.data.automations.filter((item) => !["school_closure_reminder", "monthly_calendar_reminder"].includes(item.key)).map((item) => <tr key={item.key}>
           <td data-label="Automation"><strong>{item.name}</strong><span className="automation-detail">{item.description}</span></td>
           <td data-label="Bee Office"><StatePill value={item.activation} /><span className="automation-detail">{item.activationSource}</span></td>
           <td data-label="Cron"><StatePill value={item.cronState} /></td>
@@ -117,8 +143,5 @@ export default function AutomationsPage() {
         </tr>)}
       </tbody></table></ResponsiveTable> : <p className="table-placeholder">Status unavailable.</p>}
     </DataSurface>
-    <div id="monthly-calendar-settings"><AutomatedCommunications profile={profile} session={session}
-      preferredOrganizationId={selectedOrganizationId} onStatusChanged={() => refresh()} /></div>
-    <SchoolClosureReminderAutomation organizationId={selectedOrganizationId} session={session} />
   </>;
 }

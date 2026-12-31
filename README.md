@@ -64,7 +64,11 @@ https://office.beeschool.jp/reset-password/
 - `npm run dev`: start the local Next.js dev server.
 - `npm run lint`: run ESLint.
 - `npm run test`: run Node's built-in tests.
-- `npm run build`: create the static export in `out/`.
+- `npm run build`: create the static export in `out/`, normalize Next.js RSC
+  payload filenames, and verify every exported payload against its build source.
+  The build fails if a payload is missing or differs. The original nested files
+  remain in `out/`. Run `node scripts/normalize-static-export-rsc.mjs --check`
+  to validate an existing export without changing it.
 
 ## Deployment
 

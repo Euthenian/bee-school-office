@@ -273,7 +273,7 @@ function EditStudentContent() {
       }
     }
 
-    if (!form.classId && (getActiveEnrollment(state.student?.student_enrollments) || form.assignedTeacherStaffId)) {
+    if (!form.classId && (getActiveEnrollment(student?.student_enrollments) || form.assignedTeacherStaffId)) {
       setError("Select a class time before assigning a teacher or changing an existing class.");
       setSubmitting(false);
       return;
@@ -539,7 +539,7 @@ function EditStudentContent() {
             billingPlans={billingPlanOptions}
             classLevels={classLevels}
             classes={classes}
-            classRequired={Boolean(getActiveEnrollment(state.student?.student_enrollments))}
+            classRequired={Boolean(getActiveEnrollment(student?.student_enrollments))}
             form={form}
             loadingBillingPlans={loadingFoundation}
             loadingClasses={loadingClasses}
